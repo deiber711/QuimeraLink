@@ -13,6 +13,7 @@ from evaluacion.captura import capturar
 from evaluacion.dataset import SEMILLA, cargar_dataset, cargar_particion, dividir, sugerir_grupos
 from evaluacion.protocolo import fijar_final, plan_ejecucion
 from evaluacion.reporte import informar
+from evaluacion.tranco import POR_RANGO, exportar_candidatos
 
 
 def _validar(args):
@@ -32,6 +33,14 @@ def _dividir(args):
         print(f"{nombre}: {clases}, {len(particion['campaign_ids'])} campañas.")
         for nota in particion["limitaciones"]:
             print(nota)
+
+
+def _tranco(args):
+    manifiesto = exportar_candidatos(args.csv_tranco, args.destino, lista_id=args.lista_id,
+                                    semilla=args.semilla, por_rango=args.por_rango)
+    for rango in manifiesto["rangos"]:
+        print(f"Puestos {rango['desde']}–{rango['hasta']}: {rango['seleccionados']} de {rango['aptos']} candidatos aptos.")
+    print(args.destino / "candidatos.csv")
 
 
 def _congelar(args):
@@ -77,6 +86,15 @@ def _comandos():
     validar.add_argument("dataset", type=Path)
     validar.add_argument("--sugerencias", type=Path, help="Archivo privado con candidatos a agrupar.")
     validar.set_defaults(ejecutar=_validar)
+
+    tranco = comandos.add_parser("tranco-candidatos", help="Muestrea un CSV fijo de Tranco para revisión manual.")
+    tranco.add_argument("csv_tranco", type=Path, help="CSV local de Tranco con posición y dominio, sin encabezado.")
+    tranco.add_argument("destino", type=Path, help="Carpeta nueva para candidatos.csv y manifiesto.json.")
+    tranco.add_argument("--lista-id", required=True, help="ID permanente de la lista de Tranco.")
+    tranco.add_argument("--semilla", type=int, default=SEMILLA, help=f"Semilla de la muestra. Por defecto, {SEMILLA}.")
+    tranco.add_argument("--por-rango", type=int, default=POR_RANGO,
+                        help=f"Máximo de candidatos por rango. Por defecto, {POR_RANGO}.")
+    tranco.set_defaults(ejecutar=_tranco)
 
     particiones = comandos.add_parser("dividir", help="Crea dos particiones separadas por campaña.")
     particiones.add_argument("dataset", type=Path)

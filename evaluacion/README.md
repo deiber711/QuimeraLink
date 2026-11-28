@@ -20,6 +20,22 @@ Agrupa bajo el mismo `campaign_id` las variantes de una campaña de phishing o d
 
 Prioriza evidencia de phishing independiente de PhishTank y CERT Polska. Para los legítimos, combina sitios ordinarios con flujos colombianos de pagos, autenticación delegada y seguimiento de envíos. Tranco puede aportar candidatos. Comprueba la etiqueta de cada flujo y registra el criterio de selección en `nota`.
 
+## Candidatos de Tranco
+
+`tranco-candidatos` lee un CSV local de una lista fija con filas `posición,dominio` y sin encabezado. Por defecto toma hasta 50 candidatos en cada rango (1–1.000 y 1.001–10.000) con la semilla 1729. Puedes ajustar esos valores con `--por-rango` y `--semilla`. Usa una carpeta de salida nueva para conservar las revisiones anteriores.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$priv = "evaluacion/privado"
+New-Item -ItemType Directory -Path $priv -Force | Out-Null
+curl.exe --fail --location "https://tranco-list.eu/download/947L2/10000" --output "$priv/tranco-947L2.csv"
+& $py -m evaluacion tranco-candidatos "$priv/tranco-947L2.csv" "$priv/revision-tranco-947L2" --lista-id 947L2
+```
+
+El comando conserva únicamente dominios registrables, deduplica los nombres normalizados y usa la sección privada de la PSL para excluir plataformas compartidas y sus subdominios. `manifiesto.json` registra el ID de Tranco, los hashes de la lista, la PSL y el CSV exportado, la semilla y los conteos por rango. [Lista fija 947L2 de Tranco](https://tranco-list.eu/list/947L2)
+
+Cada fila de `candidatos.csv` empieza en estado `pendiente`. `url_propuesta` sugiere una portada HTTPS. Revisa el sitio y su recorrido, anota la URL que verificaste y la evidencia que sustenta la etiqueta, y traslada al JSONL únicamente los candidatos confirmados como legítimos. Dedica especial atención a las entradas fuera del top 1.000. Incorpora los flujos difíciles mediante la misma revisión manual de su URL exacta.
+
 ## Desarrollo
 
 Desde PowerShell en un checkout de Git y con las dependencias de desarrollo instaladas:
