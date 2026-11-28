@@ -282,7 +282,6 @@ class Ventana(QWidget):
         entrada.addWidget(self.entrada, 1)
         entrada.addWidget(self.analizar)
         caja.addLayout(entrada)
-        caja.addWidget(etiqueta("Al analizar, se consulta el nombre del sitio y se visita la página desde tu conexión.", "muted"))
         self.barra = QProgressBar()
         self.barra.setRange(0, 0)
         self.barra.setTextVisible(False)
@@ -431,7 +430,7 @@ class Ventana(QWidget):
         self.host.setText(d["dominio"])
         self.puntos.mostrar(d["puntos"], color)
         if d["nivel"] in ("Alto riesgo", "Sospechosa", "Precaución"):
-            self.consejo.setText("Evita escribir tus datos aquí. Abre la aplicación oficial o escribe tú la dirección que conoces.")
+            self.consejo.setText("Evita escribir tus datos aquí. Abre la aplicación oficial o busca por tu cuenta este enlace.")
         elif d["nivel"] == "Inconcluso":
             self.consejo.setText("Antes de continuar, confirma el enlace con quien te lo envió por otro medio.")
         else:
