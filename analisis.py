@@ -21,10 +21,11 @@ class Resultado:
     dns_sistema: ResultadoDNS | None = None
 
 
-def analizar(texto: str, *, consultar_dominio: bool = False, verificar_dns: bool = False) -> Resultado:
+def analizar(texto: str, *, consultar_dominio: bool = False, verificar_dns: bool = False,
+             consultar_reputacion=None) -> Resultado:
     url = analizar_url(texto)
     marca = analizar_marca(url)
-    reputacion = analizar_reputacion(url)
+    reputacion = (consultar_reputacion or analizar_reputacion)(url)
     return Resultado(
         dominio=url.dominio,
         senales=url.senales + marca.senales,

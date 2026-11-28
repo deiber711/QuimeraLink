@@ -1,0 +1,68 @@
+# Evaluación de QuimeraLink
+
+El evaluador comparte la puntuación de QuimeraLink y usa los umbrales de 40 y 70. La evaluación conserva una copia de las listas al corte y guarda la evidencia para recalcular los tres modos desde disco.
+
+## Datos de entrada
+
+Entrega un archivo JSONL UTF-8 con un objeto por línea. Conserva el archivo y las salidas privadas en `evaluacion/privado/`, que está excluido de Git.
+
+| Campo | Formato |
+| --- | --- |
+| `id`, `campaign_id` | Identificadores de 1 a 80 caracteres. Empiezan con una letra ASCII o un número y admiten puntos, guiones y guiones bajos. |
+| `url` | URL HTTP o HTTPS exacta, incluidas la ruta y la consulta cuando correspondan. |
+| `label` | `phish` o `legit`. |
+| `fuente`, `referencia_etiqueta` | Procedencia y evidencia independiente que fundamenta la etiqueta para el enlace y flujo concretos. |
+| `fecha_publicacion` | Fecha y hora ISO 8601 en UTC, fecha ISO `AAAA-MM-DD` o `null`. Una fecha sin hora cuenta como posterior al corte si el día completo empieza después de T. |
+| `fecha_captura` | Fecha y hora ISO 8601 en UTC en que se recogió el enlace para el dataset. |
+| `dificultad`, `nota` | Categoría y contexto para la revisión. La nota admite una cadena vacía. El informe público agrupa dificultades y reconoce `ordinaria`, `pagos`, `autenticacion_delegada`, `seguimiento_envios`, `dificil` y `otra`. |
+
+Agrupa bajo el mismo `campaign_id` las variantes de una campaña de phishing o de un mismo sitio o flujo legítimo. El validador puede sugerir grupos por marca, dominio registrable y ruta normalizada. Revisa esas sugerencias y unifica manualmente las campañas que abarcan varios dominios antes de dividir.
+
+Prioriza evidencia de phishing independiente de PhishTank y CERT Polska. Para los legítimos, combina sitios ordinarios con flujos colombianos de pagos, autenticación delegada y seguimiento de envíos. Tranco puede aportar candidatos. Comprueba la etiqueta de cada flujo y registra el criterio de selección en `nota`.
+
+## Desarrollo
+
+Desde PowerShell en un checkout de Git y con las dependencias de desarrollo instaladas:
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$priv = "evaluacion/privado"
+& $py -m evaluacion validar "$priv/dataset.jsonl" --sugerencias "$priv/sugerencias.json"
+& $py -m evaluacion dividir "$priv/dataset.jsonl" "$priv/particiones"
+& $py -m evaluacion congelar-cache "$priv/cache"
+```
+
+`dividir` usa la semilla 1729 y una fracción reservada objetivo del 25 %. El tamaño efectivo depende de las campañas y de la presencia de ambas clases. El índice conserva los IDs, campañas, conteos y hashes de ambas particiones. Requiere al menos dos campañas que contengan cada clase.
+
+`congelar-cache` toma como corte el instante actual. Si ya existe una copia de la fecha elegida, indica su ruta con `--origen` y el instante UTC con `--corte`. El comando usa la caché local de la app por defecto. La orden `main.py --actualizar-reputacion` permite preparar una caché para un corte futuro. Una fuente descargada después de T queda fuera de las comprobaciones vigentes en T. Para medir el aporte posterior a un corte histórico, usa la copia preservada en ese momento.
+
+Desde un entorno aislado para visitas a enlaces de phishing:
+
+```powershell
+& $py -m evaluacion capturar-desarrollo "$priv/particiones" "$priv/cache" "$priv/desarrollo" --entorno-aislado
+& $py -m evaluacion informar-desarrollo "$priv/particiones" "$priv/desarrollo"
+```
+
+La captura usa el analizador profundo. El límite predeterminado es de dos casos simultáneos y se puede fijar con `--concurrencia` entre 1 y 4. Los plazos de las comprobaciones son 4 s para DNS del sistema, 7 s para DNS externo, 8 s para RDAP y 15 s para la inspección. Para reanudar una captura interrumpida, repite la orden con la misma configuración y carpeta. Un caso que termina con error de red conserva sus evidencias y se considera capturado.
+
+La ausencia se limita a fuentes aplicables para la URL inicial y a los destinos HTTP o HTTPS observados. Una coincidencia vigente indica en qué salto se detectó. Si una comprobación aplicable falta, falla o está vencida, la reputación queda como desconocida salvo que exista otra coincidencia vigente. PhishTank no cubre URL con credenciales y CERT Polska solo cubre nombres de dominio. El fin del recorrido queda en la evidencia, incluso si el último destino se anunció y no llegó a responder.
+
+## Prueba reservada
+
+Una vez revisado el desarrollo, fija en Git la versión que se evaluará. El comando de fijación sella el commit, los datos, las reglas, los umbrales, los criterios de inclusión y el método antes de abrir la prueba reservada.
+
+```powershell
+& $py -m evaluacion fijar-final "$priv/particiones" "$priv/cache" "$priv/protocolo.json"
+& $py -m evaluacion evaluar-final "$priv/particiones" "$priv/cache" "$priv/protocolo.json" "$priv/final" --entorno-aislado
+& $py -m evaluacion informar-final "$priv/particiones" "$priv/protocolo.json" "$priv/final"
+```
+
+`evaluar-final` captura y genera el informe. `informar-final` y `informar-desarrollo` recalculan desde los archivos guardados y funcionan sin la copia SQLite. El recálculo verifica que C reproduce los puntos, nivel, motivos, observaciones, limitaciones y cobertura originales.
+
+## Salidas
+
+- `informe.md` y `curvas.png` contienen las métricas, los intervalos por campaña, los cambios por ablación y ejemplos con identificadores públicos. Se pueden compartir juntos.
+- `errores.csv` relaciona los identificadores públicos con los casos y URL exactos. La columna `causa` empieza vacía y puede completarse durante la revisión privada.
+- `evidencia.jsonl` y `manifiesto.json` conservan las comprobaciones, dictámenes y datos de la ejecución. `metricas.json` contiene denominadores, coordenadas de las curvas y desgloses. `recalculo.json` registra los hashes de las salidas.
+
+Para verificar el flujo sin conexión, ejecuta `python -m pytest -q tests/test_evaluacion.py`. La prueba de desarrollo usa casos sintéticos en dominios reservados y respuestas simuladas. Puedes conservar sus artefactos indicando una carpeta nueva con `--basetemp`.

@@ -16,6 +16,7 @@ from analisis import analizar
 from analyzers.brand_analyzer import cliente_de_proveedor, es_opcion_de_proveedor, senales_marcas_en_pagina
 from analyzers.html_analyzer import Formulario, FormulariosHTML
 from analyzers.reputation import ResultadoReputacion, lineas_reputacion
+from analyzers.url_analyzer import analizar_url
 from dominios import dominio_registrable, normalizar_dominio
 from red import DestinoNoPublico, estado_error_dns, plazo_restante as _restante, resolver_publico, solicitar_publico
 
@@ -274,10 +275,11 @@ def _leer_html(respuesta, url, limite):
     return titulo, pagina.destinos(url), limitacion, pagina.senales_contenido(url, titulo)
 
 
-def inspeccionar(url: str) -> Inspeccion:
+def inspeccionar(url: str, *, consultar_reputacion=None) -> Inspeccion:
     """Recoge evidencia de una URL por GET y sigue hasta cinco redirecciones públicas."""
     try:
-        destino = _url_http(analizar(url))
+        # La inspección solo necesita la URL de captura en el primer paso.
+        destino = _url_http(analizar_url(url))
     except ValueError:
         return Inspeccion((), None, None, 'La inspección requiere una dirección web pública sin credenciales.')
 
@@ -311,7 +313,7 @@ def inspeccionar(url: str) -> Inspeccion:
                     break
                 siguiente = _referencia(destino, ubicaciones[0])
                 try:
-                    analisis_siguiente = analizar(siguiente)
+                    analisis_siguiente = analizar(siguiente, consultar_reputacion=consultar_reputacion)
                 except ValueError:
                     limitacion = 'La redirección indicó un destino HTTP o HTTPS inválido.'
                     break
@@ -356,7 +358,7 @@ def _registrable(host):
     return None
 
 
-def senales_redirecciones(pasos):
+def evidencias_redirecciones(pasos):
     for indice, paso in enumerate(pasos):
         destino = paso.origen_redireccion
         if destino is None and indice + 1 < len(pasos):
@@ -364,18 +366,28 @@ def senales_redirecciones(pasos):
         if destino is None:
             continue
         anterior, siguiente = urlsplit(paso.origen), urlsplit(destino)
-        for senal in (*paso.senales_marca_destino, *paso.senales_reputacion_destino):
-            yield f'Destino anunciado · {siguiente.hostname} · {senal}'
+        for senal in paso.senales_marca_destino:
+            yield 'B', f'Destino anunciado · {siguiente.hostname} · {senal}'
+        reputacion = paso.reputacion_destino
+        vigentes = [e.vigente for e in reputacion.evidencias if e.estado == 'observado'] if reputacion else []
+        for posicion, senal in enumerate(paso.senales_reputacion_destino):
+            modo = 'A' if posicion < len(vigentes) and vigentes[posicion] else 'C'
+            yield modo, f'Destino anunciado · {siguiente.hostname} · {senal}'
         if anterior.hostname != siguiente.hostname:
             origen_registrable = _registrable(anterior.hostname)
             destino_registrable = _registrable(siguiente.hostname)
             if origen_registrable and destino_registrable:
                 if origen_registrable != destino_registrable:
-                    yield f'Una redirección cambia de dominio registrable · {origen_registrable} → {destino_registrable}'
+                    yield 'B', f'Una redirección cambia de dominio registrable · {origen_registrable} → {destino_registrable}'
             else:
-                yield f'Una redirección cambia de host · {anterior.hostname} → {siguiente.hostname}'
+                yield 'B', f'Una redirección cambia de host · {anterior.hostname} → {siguiente.hostname}'
         if anterior.scheme == 'https' and siguiente.scheme == 'http':
-            yield f'Una redirección pasa de HTTPS a HTTP · {paso.origen} → {destino}'
+            yield 'B', f'Una redirección pasa de HTTPS a HTTP · {paso.origen} → {destino}'
+
+
+def senales_redirecciones(pasos):
+    for _, senal in evidencias_redirecciones(pasos):
+        yield senal
 
 
 def describir(resultado: Inspeccion) -> str:

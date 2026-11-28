@@ -1,0 +1,254 @@
+{
+  "limpio": {
+    "version_reglas": 1,
+    "dominio": "inicio.example",
+    "puntos": 0,
+    "nivel": "Sin indicadores detectados",
+    "cobertura": "completa para el modo solicitado",
+    "disponibilidad": null,
+    "dns_rdap_solicitado": false,
+    "inspeccion_solicitada": false,
+    "dns_rdap": null,
+    "reglas": [],
+    "observaciones": [],
+    "reputacion": [
+      {
+        "host": "inicio.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "inicio.example",
+        "fuente": "CERT Polska",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      }
+    ],
+    "limitaciones": [],
+    "recomendacion": "Verifica el destino antes de ingresar datos."
+  },
+  "precaucion_sin_puntos": {
+    "version_reglas": 1,
+    "dominio": "inicio.example",
+    "puntos": 0,
+    "nivel": "Precaución",
+    "cobertura": "completa para el modo solicitado",
+    "disponibilidad": null,
+    "dns_rdap_solicitado": false,
+    "inspeccion_solicitada": false,
+    "dns_rdap": null,
+    "reglas": [],
+    "observaciones": [
+      "La conexión HTTP deja los datos enviados sin cifrar."
+    ],
+    "reputacion": [
+      {
+        "host": "inicio.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "inicio.example",
+        "fuente": "CERT Polska",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      }
+    ],
+    "limitaciones": [],
+    "recomendacion": "Evita ingresar datos y abre el servicio por un canal oficial."
+  },
+  "inconcluso_rdap": {
+    "version_reglas": 1,
+    "dominio": "inicio.example",
+    "puntos": 0,
+    "nivel": "Inconcluso",
+    "cobertura": "parcial",
+    "disponibilidad": null,
+    "dns_rdap_solicitado": true,
+    "inspeccion_solicitada": false,
+    "dns_rdap": {
+      "dns": "resuelve",
+      "rdap": "error",
+      "antiguedad_dias": null,
+      "registro_de_plataforma": false
+    },
+    "reglas": [],
+    "observaciones": [],
+    "reputacion": [
+      {
+        "host": "inicio.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "inicio.example",
+        "fuente": "CERT Polska",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      }
+    ],
+    "limitaciones": [
+      "RDAP · Fallo simulado."
+    ],
+    "recomendacion": "Verifica el destino antes de ingresar datos."
+  },
+  "inconcluso_red": {
+    "version_reglas": 1,
+    "dominio": "inicio.example",
+    "puntos": 0,
+    "nivel": "Inconcluso",
+    "cobertura": "parcial",
+    "disponibilidad": {
+      "estado": "inaccesible",
+      "host": "inicio.example",
+      "mensaje": "No se pudo acceder a la página.",
+      "detalle": "Se agotó el tiempo de inspección."
+    },
+    "dns_rdap_solicitado": false,
+    "inspeccion_solicitada": true,
+    "dns_rdap": null,
+    "reglas": [],
+    "observaciones": [],
+    "reputacion": [
+      {
+        "host": "inicio.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "inicio.example",
+        "fuente": "CERT Polska",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      }
+    ],
+    "limitaciones": [
+      "Se agotó el tiempo de inspección."
+    ],
+    "recomendacion": "Verifica el destino antes de ingresar datos."
+  },
+  "sobre_tope_con_redireccion": {
+    "version_reglas": 1,
+    "dominio": "inicio.example",
+    "puntos": 100,
+    "nivel": "Alto riesgo",
+    "cobertura": "completa para el modo solicitado",
+    "disponibilidad": null,
+    "dns_rdap_solicitado": false,
+    "inspeccion_solicitada": true,
+    "dns_rdap": null,
+    "reglas": [
+      {
+        "id": "reputacion",
+        "puntos": 70,
+        "motivo": "Alto riesgo por reputación. Coincidencia vigente en una lista de phishing."
+      },
+      {
+        "id": "marca",
+        "puntos": 35,
+        "motivo": "Indicios de suplantación de marca en el enlace o la página."
+      },
+      {
+        "id": "credenciales",
+        "puntos": 20,
+        "motivo": "La página con indicios de suplantación solicita una contraseña."
+      },
+      {
+        "id": "http_sensible",
+        "puntos": 10,
+        "motivo": "La página o el destino del formulario sensible usa HTTP."
+      },
+      {
+        "id": "formulario_externo",
+        "puntos": 20,
+        "motivo": "Un formulario sensible apunta fuera del dominio sin relación documentada."
+      }
+    ],
+    "observaciones": [
+      "Destino anunciado · nequi-premios.example · La dirección usa un nombre de Nequi fuera de sus dominios de referencia.",
+      "Destino anunciado · nequi-premios.example · CERT Polska · Coincidencia con el dominio listado nequi-premios.example. Lista del 2026-11-24 12:00 UTC.",
+      "Una redirección cambia de dominio registrable · inicio.example → nequi-premios.example",
+      "Un formulario sensible declara otro origen de envío."
+    ],
+    "reputacion": [
+      {
+        "host": "inicio.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "inicio.example",
+        "fuente": "CERT Polska",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "nequi-premios.example",
+        "fuente": "PhishTank",
+        "estado": "ausente",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Sin coincidencia en la copia local.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      },
+      {
+        "host": "nequi-premios.example",
+        "fuente": "CERT Polska",
+        "estado": "observado",
+        "vigente": true,
+        "consulta": "2026-11-24T12:00:00+00:00",
+        "detalle": "Coincidencia con el dominio listado nequi-premios.example.",
+        "fecha_lista": "2026-11-24T12:00:00+00:00",
+        "fecha_indicador": null
+      }
+    ],
+    "limitaciones": [],
+    "recomendacion": "Evita ingresar datos y abre el servicio por un canal oficial."
+  }
+}

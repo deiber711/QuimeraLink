@@ -84,7 +84,11 @@ def _candidatos(url, fuente):
     return tuple(".".join(etiquetas[i:]) for i in range(len(etiquetas) - 1))
 
 
-def _consultar(conexion, url, fuente, ahora):
+def fuentes_aplicables(url):
+    return tuple(fuente for fuente in FUENTES if _candidatos(url, fuente))
+
+
+def _consultar(conexion, url, fuente, ahora, *, congelada=False):
     candidatos = _candidatos(url, fuente)
     if not candidatos:
         mensaje = ("La URL contiene credenciales incrustadas." if fuente == PHISHTANK else
@@ -92,16 +96,19 @@ def _consultar(conexion, url, fuente, ahora):
         return EvidenciaReputacion(fuente, "desconocido", ahora, explicacion=mensaje)
     parametros = ",".join("?" for _ in candidatos)
     fila = conexion.execute(f"""
-        SELECT l.fecha_lista, i.valor, i.fecha_indicador FROM listas AS l
+        SELECT l.fecha_lista, i.valor, i.fecha_indicador{', l.descarga' if congelada else ''} FROM listas AS l
         LEFT JOIN indicadores AS i ON i.fuente = l.fuente AND i.valor IN ({parametros})
         WHERE l.fuente = ? ORDER BY length(i.valor) DESC LIMIT 1
     """, (*candidatos, fuente.nombre)).fetchone()
     if fila is None:
         return _sin_lista(fuente, ahora)
-    fecha_lista, valor, fecha_indicador = fila
+    fecha_lista, valor, fecha_indicador = fila[:3]
     fecha_lista = _fecha_iso(fecha_lista)
     fecha_indicador = _fecha_iso(fecha_indicador) if fecha_indicador else None
     vigente = timedelta(0) <= ahora - fecha_lista <= VIGENCIA
+    if congelada and _fecha_iso(fila[3]) > ahora:
+        return EvidenciaReputacion(fuente, "desconocido", ahora, fecha_lista,
+                                   explicacion="La copia se descargó después del corte.")
     if valor is not None:
         if fuente == PHISHTANK:
             mensaje = "Coincidencia exacta de URL."
@@ -124,10 +131,12 @@ def _sin_lista(fuente, ahora):
 
 
 def analizar_reputacion(url: ResultadoURL | str) -> ResultadoReputacion:
+    return consultar_copia(url, _base_local(), _ahora())
+
+
+def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, congelada=False) -> ResultadoReputacion:
     if isinstance(url, str):
         url = analizar_url(url)
-    ahora = _ahora()
-    ruta = _base_local()
     try:
         ruta.stat()
     except FileNotFoundError:
@@ -135,12 +144,13 @@ def analizar_reputacion(url: ResultadoURL | str) -> ResultadoReputacion:
     except OSError:
         return _error_local(ahora)
     try:
-        with closing(sqlite3.connect(ruta.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as conexion:
+        modo = "?mode=ro&immutable=1" if congelada else "?mode=ro"
+        with closing(sqlite3.connect(ruta.resolve().as_uri() + modo, uri=True, timeout=0.2)) as conexion:
             conexion.execute("BEGIN")  # Ambas fuentes se leen de la misma instantánea.
             evidencias = []
             for fuente in FUENTES:
                 try:
-                    evidencias.append(_consultar(conexion, url, fuente, ahora))
+                    evidencias.append(_consultar(conexion, url, fuente, ahora, congelada=congelada))
                 except (sqlite3.Error, ValueError, TypeError):
                     evidencias.append(_error_fuente(fuente, ahora))
             return ResultadoReputacion(tuple(evidencias))

@@ -55,6 +55,7 @@ Para ejecutar las pruebas o probar la salida JSON:
 ```
 
 - [Documentación técnica](docs/guia-tecnica.md) — reglas, fuentes, consola, compilación y reutilización.
+- [Evaluación de las reglas y listas de reputación](evaluacion/README.md)
 - [Historial de cambios](CHANGELOG.md)
 - [Política de seguridad](SECURITY.md)
 - [Licencia MIT](LICENSE)

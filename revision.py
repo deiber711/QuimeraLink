@@ -6,7 +6,7 @@ from time import monotonic
 from analisis import Resultado, analizar
 from analyzers.rdap_dns import analizar_dns_rdap
 from analyzers.reputation import Actualizacion, actualizar_listas, analizar_reputacion
-from informe import generar_informe
+from informe import generar_informe, recoger_evidencia
 from inspeccion import Inspeccion, inspeccionar
 
 
@@ -16,6 +16,7 @@ class Revision:
     inspeccion: Inspeccion
     informe: dict
     actualizaciones: tuple[Actualizacion, ...]
+    evidencia: dict | None = None
 
 
 _ultimo_intento = {}
@@ -35,15 +36,17 @@ def _renovar(reputacion):
         return actualizar_listas(faltantes)
 
 
-def analizar_completo(enlace, progreso=lambda mensaje: None):
+def analizar_completo(enlace, progreso=lambda mensaje: None, *, consultar_reputacion=None):
     progreso("Revisando la dirección y las marcas que menciona…")
-    resultado = analizar(enlace, verificar_dns=True)
+    resultado = analizar(enlace, verificar_dns=True, consultar_reputacion=consultar_reputacion)
     progreso("Comprobando las listas de sitios denunciados…")
-    cambios = _renovar(resultado.reputacion)
+    cambios = _renovar(resultado.reputacion) if consultar_reputacion is None else ()
     if any(not fuente.error for fuente in cambios):
         resultado = replace(resultado, reputacion=analizar_reputacion(enlace))
     progreso("Consultando el registro y la antigüedad del sitio…")
     resultado = replace(resultado, dns_rdap=analizar_dns_rdap(enlace))
     progreso("Revisando la página y los datos que solicita…")
-    inspeccion = inspeccionar(enlace)
-    return Revision(resultado, inspeccion, generar_informe(resultado, inspeccion), cambios)
+    inspeccion = inspeccionar(enlace, consultar_reputacion=consultar_reputacion)
+    evidencia = recoger_evidencia(resultado, inspeccion)
+    return Revision(resultado, inspeccion, generar_informe(resultado, inspeccion, evidencia=evidencia), cambios,
+                    evidencia)

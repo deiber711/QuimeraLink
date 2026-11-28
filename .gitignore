@@ -42,3 +42,6 @@ Desktop.ini
 build/
 dist/
 *.spec
+
+# Datos, evidencia e informes privados de evaluación
+/evaluacion/privado/

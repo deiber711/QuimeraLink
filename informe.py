@@ -5,7 +5,15 @@ from analisis import Resultado
 from analyzers.brand_analyzer import cliente_de_proveedor
 from analyzers.reputation import FUENTES
 from dominios import dominio_registrable
-from inspeccion import Inspeccion, senales_redirecciones
+from inspeccion import Inspeccion, evidencias_redirecciones
+
+
+VERSION_REGLAS = 1
+UMBRALES = (40, 70)
+PESOS = {
+    "reputacion": 70, "marca": 35, "registro_reciente": 10,
+    "credenciales": 20, "http_sensible": 10, "formulario_externo": 20,
+}
 
 
 _MENSAJES_DISPONIBILIDAD = {
@@ -48,10 +56,10 @@ def _reglas_formularios(inspeccion, marca_final):
     registrable = dominio_registrable(pagina.hostname)
     sensibles = [f for f in inspeccion.formularios if f.tiene_password or f.datos_financieros]
     if marca_final and any(f.tiene_password for f in sensibles):
-        yield "credenciales", 20, "La página con indicios de suplantación solicita una contraseña."
+        yield "credenciales", "La página con indicios de suplantación solicita una contraseña."
     destinos = {urlsplit(o) for f in sensibles for o in (f.origen, *f.destinos_botones) if o}
     if sensibles and (pagina.scheme == "http" or any(o.scheme == "http" for o in destinos)):
-        yield "http_sensible", 10, "La página o el destino del formulario sensible usa HTTP."
+        yield "http_sensible", "La página o el destino del formulario sensible usa HTTP."
     for destino in destinos:
         if destino.hostname == pagina.hostname or (
             registrable and dominio_registrable(destino.hostname) == registrable
@@ -60,22 +68,22 @@ def _reglas_formularios(inspeccion, marca_final):
         if (pagina.scheme == destino.scheme == "https" and pagina.port is None and destino.port is None
                 and cliente_de_proveedor(pagina.hostname, registrable, destino.hostname)):
             continue
-        yield "formulario_externo", 20, "Un formulario sensible apunta fuera del dominio sin relación documentada."
+        yield "formulario_externo", "Un formulario sensible apunta fuera del dominio sin relación documentada."
         break
 
 
-def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None) -> dict:
-    """Resume las comprobaciones solicitadas sin serializar la URL ni el texto del sitio."""
+def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None) -> dict:
+    """Clasifica motivos y comprobaciones antes de aplicar el tope."""
     reglas = []
     limitaciones = []
     fuentes = []
-    observaciones = list(resultado.senales)
+    observaciones = [("B", senal) for senal in resultado.senales]
     marca = resultado.analisis_marca
     marca_final = bool(marca and marca.puntos_sugeridos)
     marca_observada = marca_final
     consultas = [(resultado.dominio, resultado.reputacion)]
     if inspeccion:
-        observaciones.extend(senales_redirecciones(inspeccion.pasos))
+        observaciones.extend(evidencias_redirecciones(inspeccion.pasos))
         for paso in inspeccion.pasos:
             if paso.origen_redireccion:
                 marca_final = bool(paso.puntos_marca_destino)
@@ -84,16 +92,16 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None) 
                     consultas.append((urlsplit(paso.origen_redireccion).hostname, paso.reputacion_destino))
         marca_final |= bool(inspeccion.senales_contenido)
         marca_observada |= marca_final
-        observaciones.extend(inspeccion.senales_contenido)
+        observaciones.extend(("B", senal) for senal in inspeccion.senales_contenido)
         if inspeccion.limitacion:
-            limitaciones.append(inspeccion.limitacion)
+            limitaciones.append(("B", inspeccion.limitacion))
         for f in inspeccion.formularios or ():
             if f.tiene_password or f.datos_financieros:
                 receptores = (f.origen, *f.destinos_botones)
                 if None in receptores:
-                    limitaciones.append("Destino de formulario sensible sin identificar.")
+                    limitaciones.append(("B", "Destino de formulario sensible sin identificar."))
                 if any(o and o != inspeccion.pasos[-1].origen for o in receptores):
-                    observaciones.append("Un formulario sensible declara otro origen de envío.")
+                    observaciones.append(("B", "Un formulario sensible declara otro origen de envío."))
     for host, rep in consultas:
         for e in rep.evidencias:
             fuentes.append(dict(host=host, fuente=e.fuente.nombre, estado=e.estado, vigente=e.vigente,
@@ -103,22 +111,22 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None) 
         disponibles = {e.fuente for e in rep.evidencias if e.vigente and e.estado in ("observado", "ausente")}
         for fuente in FUENTES:
             if fuente not in disponibles:
-                limitaciones.append(f"{host} · {fuente.nombre} sin comprobación vigente.")
+                limitaciones.append(("A", f"{host} · {fuente.nombre} sin comprobación vigente."))
     if any(rep.puntos_sugeridos for _, rep in consultas):
-        reglas.append(("reputacion", 70, "Alto riesgo por reputación. Coincidencia vigente en una lista de phishing."))
+        reglas.append(("reputacion", "Alto riesgo por reputación. Coincidencia vigente en una lista de phishing."))
     if marca_observada:
-        reglas.append(("marca", 35, "Indicios de suplantación de marca en el enlace o la página."))
+        reglas.append(("marca", "Indicios de suplantación de marca en el enlace o la página."))
     dominio = resultado.dns_rdap
     if dominio:
         for fuente, consulta in (("DNS", dominio.dns), ("RDAP", dominio.rdap)):
             if consulta.estado in ("error", "desconocido"):
-                limitaciones.append(f"{fuente} · {consulta.explicacion}")
+                limitaciones.append(("B", f"{fuente} · {consulta.explicacion}"))
         edad = dominio.rdap.antiguedad_dias
         if edad is None and dominio.rdap.estado in ("observado", "ausente"):
-            limitaciones.append("RDAP no aportó la antigüedad del dominio.")
+            limitaciones.append(("B", "RDAP no aportó la antigüedad del dominio."))
         if (dominio.rdap.estado == "observado" and not dominio.registro_de_plataforma
                 and edad is not None and 0 <= edad < 30):
-            reglas.append(("registro_reciente", 10, f"El dominio fue registrado hace {edad} días."))
+            reglas.append(("registro_reciente", f"El dominio fue registrado hace {edad} días."))
     if inspeccion:
         reglas.extend(_reglas_formularios(inspeccion, marca_final))
     disponibilidad = None
@@ -126,11 +134,30 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None) 
         estado, host, detalle = problema
         disponibilidad = dict(estado=estado, host=host, mensaje=_MENSAJES_DISPONIBILIDAD[estado], detalle=detalle)
         if detalle:
-            limitaciones.append(detalle)
-    puntos = min(100, sum(p for _, p, _ in reglas))
-    if puntos >= 70:
+            limitaciones.append(("B", detalle))
+    return dict(reglas=[dict(id=i, puntos=PESOS[i], motivo=m) for i, m in reglas],
+                observaciones=observaciones, limitaciones=limitaciones, reputacion=fuentes,
+                disponibilidad=disponibilidad, dns_rdap_solicitado=dominio is not None,
+                inspeccion_solicitada=inspeccion is not None,
+                dns_rdap=(dict(dns=dominio.dns.estado, rdap=dominio.rdap.estado,
+                               antiguedad_dias=dominio.rdap.antiguedad_dias,
+                               registro_de_plataforma=dominio.registro_de_plataforma) if dominio else None))
+
+
+def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None):
+    if modo not in ("A", "B", "C"):
+        raise ValueError("Modo de dictamen desconocido.")
+    reglas = [r for r in evidencia["reglas"] if r["id"] != omitir and (
+        modo == "C" or (r["id"] == "reputacion") == (modo == "A")
+    )]
+    observaciones = [texto for origen, texto in evidencia["observaciones"] if modo in (origen, "C")]
+    limitaciones = [texto for origen, texto in evidencia["limitaciones"] if modo in (origen, "C")]
+    if modo == "A" and limitaciones_reputacion is not None:
+        limitaciones = limitaciones_reputacion
+    puntos = min(100, sum(r["puntos"] for r in reglas))
+    if puntos >= UMBRALES[1]:
         nivel = "Alto riesgo"
-    elif puntos >= 40:
+    elif puntos >= UMBRALES[0]:
         nivel = "Sospechosa"
     elif puntos or observaciones:
         nivel = "Precaución"
@@ -138,15 +165,23 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None) 
         nivel = "Inconcluso"
     else:
         nivel = "Sin indicadores detectados"
-    return dict(version_reglas=1, dominio=resultado.dominio, puntos=puntos, nivel=nivel,
+    return dict(puntos=puntos, nivel=nivel,
                 cobertura="parcial" if limitaciones else "completa para el modo solicitado",
-                disponibilidad=disponibilidad,
-                dns_rdap_solicitado=dominio is not None, inspeccion_solicitada=inspeccion is not None,
-                dns_rdap=(dict(dns=dominio.dns.estado, rdap=dominio.rdap.estado,
-                               antiguedad_dias=dominio.rdap.antiguedad_dias,
-                               registro_de_plataforma=dominio.registro_de_plataforma) if dominio else None),
-                reglas=[dict(id=i, puntos=p, motivo=m) for i, p, m in reglas],
-                observaciones=list(dict.fromkeys(observaciones)), reputacion=fuentes,
-                limitaciones=list(dict.fromkeys(limitaciones)),
+                reglas=reglas, observaciones=list(dict.fromkeys(observaciones)),
+                limitaciones=list(dict.fromkeys(limitaciones)))
+
+
+def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, *, evidencia=None) -> dict:
+    """Resume las comprobaciones solicitadas sin serializar la URL ni el texto del sitio."""
+    if evidencia is None:
+        evidencia = recoger_evidencia(resultado, inspeccion)
+    decision = dictaminar(evidencia)
+    return dict(version_reglas=VERSION_REGLAS, dominio=resultado.dominio,
+                puntos=decision["puntos"], nivel=decision["nivel"], cobertura=decision["cobertura"],
+                disponibilidad=evidencia["disponibilidad"], dns_rdap_solicitado=evidencia["dns_rdap_solicitado"],
+                inspeccion_solicitada=evidencia["inspeccion_solicitada"], dns_rdap=evidencia["dns_rdap"],
+                reglas=decision["reglas"], observaciones=decision["observaciones"],
+                reputacion=evidencia["reputacion"], limitaciones=decision["limitaciones"],
                 recomendacion=("Evita ingresar datos y abre el servicio por un canal oficial."
-                               if reglas or observaciones else "Verifica el destino antes de ingresar datos."))
+                               if decision["reglas"] or decision["observaciones"]
+                               else "Verifica el destino antes de ingresar datos."))
