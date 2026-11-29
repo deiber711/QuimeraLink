@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from inspeccion import Formulario, describir, inspeccionar
+from motor.inspeccion import Formulario, describir, inspeccionar
 from main import main
 
 
@@ -33,7 +33,7 @@ def redireccion(destino):
 @contextmanager
 def simular(*respuestas):
     @contextmanager
-    def solicitar(url, tls, limite, al_conectar):
+    def solicitar(url, tls, limite, al_conectar, *, al_validar_tls=None):
         resultado = next(secuencia)
         if isinstance(resultado, Exception):
             raise resultado
@@ -42,7 +42,7 @@ def simular(*respuestas):
             yield resultado
 
     secuencia = iter(respuestas)
-    with patch('inspeccion._solicitar', side_effect=solicitar) as mock:
+    with patch('motor.inspeccion._solicitar', side_effect=solicitar) as mock:
         yield mock
 
 
@@ -247,7 +247,7 @@ class InspeccionTests(unittest.TestCase):
         self.assertIn('no contiene HTML', resultado.limitacion)
 
         cuerpo = b'<title>Inicio</title>' + b'x' * 100
-        with patch('inspeccion.MAX_HTML', 24), simular(html(cuerpo)):
+        with patch('motor.inspeccion.MAX_HTML', 24), simular(html(cuerpo)):
             resultado = inspeccionar('https://sitio.example')
         self.assertEqual(resultado.titulo, 'Inicio')
         self.assertIn('límite', resultado.limitacion)
@@ -311,8 +311,8 @@ class InspeccionTests(unittest.TestCase):
         rechazo = ssl.SSLCertVerificationError()
         rechazo.verify_code = 62
         tls = Mock(wrap_socket=Mock(side_effect=rechazo))
-        with (patch('inspeccion.ssl.create_default_context', return_value=tls),
-              patch('inspeccion.resolver_publico', return_value='93.184.215.14'),
+        with (patch('motor.inspeccion.ssl.create_default_context', return_value=tls),
+              patch('motor.inspeccion.resolver_publico', return_value='93.184.215.14'),
               patch('socket.socket', return_value=conexion)):
             resultado = inspeccionar('https://sitio.example')
 
@@ -332,8 +332,8 @@ class InspeccionTests(unittest.TestCase):
         conexion.makefile.return_value = BytesIO(
             b'HTTP/1.1 302 Found\r\nLocation: https://otro.example/privada\r\nContent-Length: 0\r\n\r\n')
         tls = Mock(wrap_socket=Mock(side_effect=rechazo))
-        with (patch('inspeccion.ssl.create_default_context', return_value=tls),
-              patch('inspeccion.resolver_publico', return_value='93.184.215.14'),
+        with (patch('motor.inspeccion.ssl.create_default_context', return_value=tls),
+              patch('motor.inspeccion.resolver_publico', return_value='93.184.215.14'),
               patch('socket.socket', return_value=conexion)):
             resultado = inspeccionar('http://sitio.example/')
         self.assertEqual(resultado.dominios_contactados, ('sitio.example', 'otro.example'))
@@ -354,7 +354,7 @@ class InspeccionTests(unittest.TestCase):
 
         tls = ssl.create_default_context()
         try:
-            with (patch('inspeccion.PLAZO', 0.1), patch('inspeccion.ssl.create_default_context', return_value=tls),
+            with (patch('motor.inspeccion.PLAZO', 0.1), patch('motor.inspeccion.ssl.create_default_context', return_value=tls),
                   patch('socket.getaddrinfo', side_effect=resolver), patch('socket.socket') as conectar):
                 resultado = inspeccionar('https://sitio.example')
                 self.assertFalse(termino.is_set())
@@ -366,7 +366,7 @@ class InspeccionTests(unittest.TestCase):
     def test_cli_solo_accede_a_la_red_con_opcion_explicita(self):
         url = 'http://sitio.example'
         salida = StringIO()
-        with (patch('sys.argv', ['main.py', url]), patch('main.inspeccionar') as pedir, redirect_stdout(salida)):
+        with (patch('sys.argv', ['main.py', url]), patch('interfaz.consola.inspeccionar') as pedir, redirect_stdout(salida)):
             self.assertEqual(main(), 0)
             pedir.assert_not_called()
         with (patch('sys.argv', ['main.py', url, '--inspeccionar']), redirect_stdout(salida),

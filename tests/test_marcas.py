@@ -4,8 +4,8 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from analisis import analizar
-from dominios import DATOS, dominio_registrable, normalizar_dominio
+from motor.analisis import analizar
+from motor.dominios import DATOS, dominio_registrable, normalizar_dominio
 from marcas import CoincidenciaMarca
 
 

@@ -1,9 +1,9 @@
 """Panel de revisión de enlaces para escritorio."""
 import json
-from math import cos, sin, radians
+from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QObject, QPoint, QPointF, QRectF, QRunnable, QSaveFile, QSettings, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QIODevice, QObject, QPoint, QRectF, QRunnable, QSaveFile, QSettings, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import QIcon, QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget,
@@ -12,9 +12,9 @@ from PySide6.QtWidgets import (
 from analyzers.brand_analyzer import lineas_catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
 from analyzers.reputation import lineas_actualizacion, lineas_reputacion
-from captura import imagen
-from inspeccion import describir
-from revision import analizar_completo
+from motor.captura import imagen
+from motor.inspeccion import describir
+from motor.revision import analizar_completo
 
 
 ESTILO = """
@@ -67,51 +67,19 @@ def tarjeta(nombre="panel", margen=22):
     return marco, caja
 
 
-class Escudo(QWidget):
-    """Marca de la aplicación y su ilustración ampliada en la cabecera."""
-    def __init__(self, grande=False):
-        super().__init__()
-        self.grande = grande
-        self.setFixedSize(180 if grande else 32, 102 if grande else 32)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+ICONO = Path(__file__).resolve().parents[1] / "recursos" / "QuimeraLink.ico"
 
-    def paintEvent(self, evento):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.translate(self.width()/2, self.height()/2)
-        if self.grande:
-            p.scale(1, .84)
-            for radio in (34, 46, 60):
-                p.setPen(QPen(QColor("#405572"), 1, Qt.PenStyle.DotLine))
-                p.drawEllipse(QPointF(), radio, radio)
-            for radio, angulo in ((46, -38), (60, 163), (46, 93)):
-                a = radians(angulo)
-                p.setBrush(QColor("#9be8d0"))
-                p.drawEllipse(QPointF(radio*cos(a), radio*sin(a)), 2.5, 2.5)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#46627f"), 1))
-            for lado in (-1, 1):
-                p.drawLine(QPointF(39*lado, 15), QPointF(58*lado, 32))
-                p.drawLine(QPointF(58*lado, 32), QPointF(84*lado, 32))
-                p.drawEllipse(QPointF(84*lado, 32), 2, 2)
-            p.scale(2.45, 2.85)
-        escudo = QPainterPath()
-        escudo.moveTo(0, -13)
-        escudo.lineTo(11, -9)
-        escudo.lineTo(11, 0)
-        escudo.quadTo(11, 8, 0, 14)
-        escudo.quadTo(-11, 8, -11, 0)
-        escudo.lineTo(-11, -9)
-        escudo.closeSubpath()
-        grad = QLinearGradient(-12, -10, 12, 12)
-        grad.setColorAt(0, QColor("#b3ffe0"))
-        grad.setColorAt(1, QColor("#60c7b6"))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.fillPath(escudo, QBrush(grad))
-        p.setPen(QPen(QColor("#143d3f"), 2.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(QPointF(-5, 0), QPointF(-1, 4))
-        p.drawLine(QPointF(-1, 4), QPointF(6, -4))
-        p.end()
+
+def logo(lado):
+    vista = QLabel()
+    vista.setFixedSize(lado, lado)
+    vista.setAccessibleName("Escudo de QuimeraLink")
+    escala = vista.devicePixelRatioF()
+    imagen = QIcon(str(ICONO)).pixmap(round(lado * escala), round(lado * escala))
+    imagen.setDevicePixelRatio(escala)
+    vista.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    vista.setPixmap(imagen)
+    return vista
 
 
 class Puntaje(QWidget):
@@ -119,11 +87,15 @@ class Puntaje(QWidget):
         super().__init__()
         self.setFixedSize(108, 108)
         self.valor = 0
+        self.estimable = False
         self.color = "#bad2ed"
 
-    def mostrar(self, valor, color):
+    def mostrar(self, valor, color, estimable=True):
+        self.estimable = estimable
         self.valor, self.color = valor, color
-        self.setAccessibleName(f"Riesgo observado: {valor} de 100 puntos")
+        descripcion = f"Índice de riesgo observado del {valor} %" if estimable else "Riesgo sin estimar"
+        self.setAccessibleName(descripcion)
+        self.setToolTip(descripcion + ". La escala resume los indicios detectados.")
         self.update()
 
     def paintEvent(self, evento):
@@ -139,10 +111,10 @@ class Puntaje(QWidget):
         fuente.setPixelSize(31)
         fuente.setBold(True)
         p.setFont(fuente)
-        p.drawText(QRectF(0, 23, 108, 41), Qt.AlignmentFlag.AlignCenter, str(self.valor))
+        p.drawText(QRectF(0, 23, 108, 41), Qt.AlignmentFlag.AlignCenter, f"{self.valor}%" if self.estimable else "—")
         fuente.setPixelSize(13)
         p.setFont(fuente)
-        p.drawText(QRectF(0, 61, 108, 19), Qt.AlignmentFlag.AlignCenter, "de 100")
+        p.drawText(QRectF(0, 61, 108, 19), Qt.AlignmentFlag.AlignCenter, "riesgo observado" if self.estimable else "sin estimar")
         p.end()
 
 
@@ -184,7 +156,6 @@ def razones(revision):
         "reputacion": "El enlace o uno de sus destinos figura en una lista de sitios denunciados por engaño.",
         "marca": (f"La dirección se parece a la de {nombre} y está fuera de sus sitios conocidos." if nombre
                   else "Hay indicios de que el sitio intenta hacerse pasar por una marca conocida."),
-        "credenciales": "La página que parece imitar a una marca también pide una contraseña.",
         "formulario_externo": "Un formulario envía información sensible a otro sitio sin relación conocida.",
         "http_sensible": "Los datos que pide la página podrían viajar sin protección.",
         "registro_reciente": "La dirección del sitio se registró hace menos de un mes.",
@@ -213,6 +184,8 @@ def pendientes(revision):
         faltan.append("comparar el enlace con todas las listas de sitios denunciados")
     if revision.inspeccion.limitacion:
         faltan.append("revisar todo el contenido de la página")
+    if revision.inspeccion.javascript and revision.inspeccion.javascript.limitacion:
+        faltan.append("completar la revisión de formularios con JavaScript")
     dominio = revision.resultado.dns_rdap
     if dominio.rdap.antiguedad_dias is None:
         faltan.append("confirmar cuándo se registró el sitio")
@@ -241,7 +214,7 @@ class Ventana(QWidget):
         barra.setObjectName("barra")
         nav = QHBoxLayout(barra)
         nav.setContentsMargins(26, 12, 26, 12)
-        nav.addWidget(Escudo())
+        nav.addWidget(logo(40))
         nav.addWidget(etiqueta("QuimeraLink", "marca"))
         nav.addStretch()
         self.config = QPushButton("Configuración")
@@ -269,7 +242,7 @@ class Ventana(QWidget):
         titulos.addWidget(etiqueta("¿Puedes confiar en este enlace?", "titulo"))
         titulos.addWidget(etiqueta("Pega la dirección para comprobar si hay señales de engaño.", "muted"))
         fila.addLayout(titulos, 1)
-        self.ilustracion = Escudo(True)
+        self.ilustracion = logo(104)
         fila.addWidget(self.ilustracion)
         caja.addLayout(fila)
         entrada = QHBoxLayout()
@@ -428,7 +401,7 @@ class Ventana(QWidget):
         self.nivel.setText(titulo)
         self.nivel.setStyleSheet(f"color:{color};")
         self.host.setText(d["dominio"])
-        self.puntos.mostrar(d["puntos"], color)
+        self.puntos.mostrar(d["puntos"], color, bool(d["puntos"]) or d["cobertura"] != "parcial")
         if d["nivel"] in ("Alto riesgo", "Sospechosa", "Precaución"):
             self.consejo.setText("Evita escribir tus datos aquí. Abre la aplicación oficial o busca por tu cuenta este enlace.")
         elif d["nivel"] == "Inconcluso":
@@ -520,6 +493,7 @@ class Ventana(QWidget):
 
 def abrir():
     app = QApplication.instance() or QApplication([])
+    app.setWindowIcon(QIcon(str(ICONO)))
     app.setStyle("Fusion")
     app.setFont(QFont("Inter" if "Inter" in QFontDatabase.families() else "Segoe UI", 10))
     ventana = Ventana()

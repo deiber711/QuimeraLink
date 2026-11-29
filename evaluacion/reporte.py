@@ -6,7 +6,7 @@ from evaluacion.archivos import escribir_json, escritura_atomica, fecha_utc, sha
 from evaluacion.captura import cargar_evidencia
 from evaluacion.metricas import MODOS, POLITICAS, RATIOS, alerta, calcular, inconcluso, recalcular
 from evaluacion.protocolo import VERSION_EVALUACION
-from informe import PESOS, UMBRALES, VERSION_REGLAS
+from motor.informe import PESOS, UMBRALES, VERSION_REGLAS
 
 
 TITULOS = {"excluir": "Excluyendo los inconclusos", "sin_alerta": "Inconclusos como casos sin alerta"}

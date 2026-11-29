@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from analisis import analizar
-from captura import imagen
+from motor.analisis import analizar
+from motor.captura import imagen
 
 
 class AnalisisTests(unittest.TestCase):

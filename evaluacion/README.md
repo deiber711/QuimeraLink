@@ -52,6 +52,8 @@ $priv = "evaluacion/privado"
 
 `congelar-cache` toma como corte el instante actual. Si ya existe una copia de la fecha elegida, indica su ruta con `--origen` y el instante UTC con `--corte`. El comando usa la caché local de la app por defecto. La orden `main.py --actualizar-reputacion` permite preparar una caché para un corte futuro. Una fuente descargada después de T queda fuera de las comprobaciones vigentes en T. Para medir el aporte posterior a un corte histórico, usa la copia preservada en ese momento.
 
+Para reanudar una captura o ejecutar una prueba reservada ya fijada, usa el checkout con el que se creó su plan. El plan registra las rutas y los hashes del código y los datos.
+
 Desde un entorno aislado para visitas a enlaces de phishing:
 
 ```powershell
@@ -62,6 +64,16 @@ Desde un entorno aislado para visitas a enlaces de phishing:
 La captura usa el analizador profundo. El límite predeterminado es de dos casos simultáneos y se puede fijar con `--concurrencia` entre 1 y 4. Los plazos de las comprobaciones son 4 s para DNS del sistema, 7 s para DNS externo, 8 s para RDAP y 15 s para la inspección. Para reanudar una captura interrumpida, repite la orden con la misma configuración y carpeta. Un caso que termina con error de red conserva sus evidencias y se considera capturado.
 
 La ausencia se limita a fuentes aplicables para la URL inicial y a los destinos HTTP o HTTPS observados. Una coincidencia vigente indica en qué salto se detectó. Si una comprobación aplicable falta, falla o está vencida, la reputación queda como desconocida salvo que exista otra coincidencia vigente. PhishTank no cubre URL con credenciales y CERT Polska solo cubre nombres de dominio. El fin del recorrido queda en la evidencia, incluso si el último destino se anunció y no llegó a responder.
+
+En las reglas v2, un paso con `redireccion_html=true` contiene el origen anunciado por un meta refresh. La inspección consulta su reputación local y conserva como último contacto la página que publicó el HTML. El certificado y los formularios corresponden a esa página. Cada formulario indica si solicita un código de un solo uso.
+
+### Certificados e historial CT
+
+La evidencia de cada salto HTTPS incluye la hora de observación, la huella SHA-256 del certificado presentado y su inicio de validez (`notBefore`). El evaluador toma esos datos de la conexión TLS ya validada. Después consulta crt.sh con el nombre público exacto del host y guarda el registro CT más antiguo encontrado en la respuesta. Los saltos HTTP y los destinos anunciados sin una conexión TLS observada tienen su propio estado.
+
+La consulta comparte el límite de concurrencia de la captura. Usa hasta 5 s por host y 10 s por caso, lee hasta 1 MiB por respuesta y reutiliza el resultado para saltos repetidos al mismo host del caso. La consulta transmite el nombre del host. El evaluador conserva los plazos agotados, las respuestas inválidas y las búsquedas sin coincidencia exacta como historial desconocido. La salida JSON de crt.sh carece de un contrato estable. [Nota del mantenedor de crt.sh](https://groups.google.com/g/crtsh/c/IIb3h_v-P20/m/PJfiOc5PFQAJ)
+
+El inicio de validez del certificado y su registro en CT son fechas distintas. El registro más antiguo que devuelve crt.sh describe el historial observado por esa consulta. Los comodines y registros de otros hosts se excluyen de esa comparación. La evidencia es descriptiva y el dictamen usa las reglas vigentes. [X.509](https://www.rfc-editor.org/rfc/rfc5280.html#section-4.1.2.5) · [Certificate Transparency](https://www.rfc-editor.org/rfc/rfc9162.html)
 
 ## Prueba reservada
 

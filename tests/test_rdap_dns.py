@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from analisis import analizar
+from motor.analisis import analizar
 from analyzers import rdap_dns as modulo
 from main import main
 
@@ -90,6 +90,8 @@ def test_eventos_publicos_y_antiguedad():
     assert 'Persona privada' not in repr(resultado) and 'excluido' not in repr(resultado)
     sin_fecha = modulo._registro_rdap('example.com', 'rdap.example.com', registro(status=['active']), AHORA)
     assert sin_fecha.registro is None and sin_fecha.antiguedad_dias is None
+    datos["events"].append({"eventAction": "registration", "eventDate": "2005-01-01T00:00:00Z"})
+    assert modulo._registro_rdap("example.com", "rdap.example.com", datos, AHORA).antiguedad_dias is None
 
 
 @pytest.mark.parametrize(('respuesta_dns', 'estado'), [

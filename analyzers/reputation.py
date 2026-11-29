@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from analyzers.url_analyzer import ResultadoURL, analizar_url
-from dominios import normalizar_dominio
+from motor.dominios import normalizar_dominio
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,9 @@ def _candidatos(url, fuente):
     if url.es_ip_literal:
         return ()
     etiquetas = url.dominio.split(".")
-    return tuple(".".join(etiquetas[i:]) for i in range(len(etiquetas) - 1))
+    # Una entrada de la plataforma o del sufijo público no identifica a sus inquilinos.
+    registrable = url.dominio_registrable or url.dominio
+    return tuple(".".join(etiquetas[i:]) for i in range(len(etiquetas) - len(registrable.split(".")) + 1))
 
 
 def fuentes_aplicables(url):

@@ -6,11 +6,11 @@ import pytest
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QCheckBox, QTextEdit
 
-import revision
+from motor import revision
 from analyzers import reputation
-from escritorio import QApplication, Ventana
-from informe import generar_informe
-from test_inspeccion import html, simular
+from interfaz.escritorio import QApplication, Ventana
+from motor.informe import generar_informe
+from tests.test_inspeccion import html, simular
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def analizar(ventana, enlace):
 def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path):
     def captura_inesperada(*_):
         pytest.fail("La captura está desactivada al inicio.")
-    monkeypatch.setattr("escritorio.imagen", captura_inesperada)
+    monkeypatch.setattr("interfaz.escritorio.imagen", captura_inesperada)
     with simular(html(b"<form><input type=password></form>")):
         analizar(ventana, "https://nequi-premios.example/ruta?token=privado")
     rev = ventana.revision
@@ -62,7 +62,7 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
     ventana.detalle.click()
     assert "PhishTank" in contenido[0] and "privado" not in contenido[0]
     ruta = tmp_path / "dictamen.json"
-    monkeypatch.setattr("escritorio.QFileDialog.getSaveFileName", lambda *_: (str(ruta), ""))
+    monkeypatch.setattr("interfaz.escritorio.QFileDialog.getSaveFileName", lambda *_: (str(ruta), ""))
     ventana.guardar()
     assert json.loads(ruta.read_text(encoding="utf-8")) == rev.informe
     ventana.entrada.setText("otro.example")
@@ -76,7 +76,30 @@ def test_entrada_invalida_y_visita_bloqueada(ventana):
         analizar(ventana, "https://usuario:clave@ejemplo.test")
         solicitudes.assert_not_called()
     assert ventana.revision.inspeccion.limitacion
-    assert ventana.puntos.valor == 0 and ventana.pendiente.text()
+    assert ventana.puntos.valor == 15 and ventana.pendiente.text()
+    assert "15 %" in ventana.puntos.accessibleName()
+
+
+def test_codigo_en_html_visible_en_el_dictamen_de_escritorio(ventana):
+    pagina = b'<form><input autocomplete="one-time-code"></form><meta http-equiv=refresh content="0;url=/fin">'
+    with simular(html(pagina)) as pedir:
+        analizar(ventana, "https://nequi-premios.example")
+    pedir.assert_called_once()
+    assert ventana.puntos.valor == 55
+    assert "código de un solo uso" in ventana.motivos.text()
+    assert ventana.revision.informe["html"]["origen_meta_refresh"] == "https://nequi-premios.example"
+
+
+def test_formulario_renderizado_entra_en_el_dictamen_sin_activar_la_captura(ventana, monkeypatch):
+    final = '<title>Nequi</title><form><input autocomplete="one-time-code"></form>'
+    monkeypatch.setattr("motor.inspeccion.renderizar", lambda url, *_: (final, url, None))
+    with simular(html(b"<title>Inicio</title><script src='/app.js'></script>")):
+        analizar(ventana, "https://portal.example")
+    assert ventana.puntos.valor == 55
+    assert "código de un solo uso" in ventana.motivos.text()
+    informe = ventana.revision.informe
+    assert informe["html"]["formularios_con_codigo_un_solo_uso"] == 0
+    assert informe["javascript"]["nuevos_o_modificados"][0]["codigo_un_solo_uso"]
 
 
 def test_captura_configurable_y_fallo_independiente(ventana, monkeypatch):
@@ -90,7 +113,7 @@ def test_captura_configurable_y_fallo_independiente(ventana, monkeypatch):
     def fallar(url):
         llamadas.append(url)
         raise OSError
-    monkeypatch.setattr("escritorio.imagen", fallar)
+    monkeypatch.setattr("interfaz.escritorio.imagen", fallar)
     with simular(html(b"<title>Inicio</title>")):
         analizar(ventana, "https://sitio.example")
     assert llamadas == ["https://sitio.example"]
@@ -128,7 +151,7 @@ def test_registro_denuncias_y_direccion_se_combinan_en_el_mismo_click(ventana, m
         return ResultadoDominio(reputation._ahora(), ResultadoDNS(host, "resuelve", "Confirmado"),
                                 ResultadoRDAP(host, "observado", antiguedad_dias=3))
 
-    monkeypatch.setattr("red.socket.getaddrinfo", resolver)
+    monkeypatch.setattr("motor.red.socket.getaddrinfo", resolver)
     monkeypatch.setattr(revision, "analizar_dns_rdap", registro)
     with simular(html(b"<form><input type=password></form>")):
         analizar(ventana, "https://nequi-premios.com")

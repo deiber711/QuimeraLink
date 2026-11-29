@@ -7,8 +7,18 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from analisis import analizar
-from red import resolver_publico
+from motor.analisis import analizar
+from motor.red import resolver_publico
+
+
+def opciones_chromium():
+    if getattr(sys, "frozen", False):
+        carpeta = Path(sys._MEIPASS) / "chromium"
+        ejecutable = next(carpeta.rglob("chrome-headless-shell.exe"), None)
+        if ejecutable is None:
+            raise FileNotFoundError("No se encontró Chromium en el ejecutable.")
+        return {"executable_path": str(ejecutable)}
+    return {}
 
 
 def imagen(url, *, full_page=False, ancho=1200, alto=800, timeout_ms=45000, espera_ms=1200):
@@ -57,10 +67,7 @@ def imagen(url, *, full_page=False, ancho=1200, alto=800, timeout_ms=45000, espe
             conexion.close()
 
     with sync_playwright() as p:
-        opciones = {}
-        if getattr(sys, "frozen", False):
-            opciones["executable_path"] = str(next((Path(sys._MEIPASS) / "chromium").rglob("chrome-headless-shell.exe")))
-        with p.chromium.launch(chromium_sandbox=True, **opciones) as navegador:
+        with p.chromium.launch(chromium_sandbox=True, **opciones_chromium()) as navegador:
             contexto = navegador.new_context(java_script_enabled=True, accept_downloads=False,
                 service_workers="block", offline=True, viewport={"width": ancho, "height": alto})
             contexto.route("**/*", recurso)

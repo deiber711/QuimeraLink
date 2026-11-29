@@ -6,7 +6,7 @@ import re
 import unicodedata
 from urllib.parse import unquote, urlsplit, urlunsplit
 
-from dominios import (
+from motor.dominios import (
     PartesDominio,
     dominio_registrable,
     normalizar_dominio,
@@ -32,6 +32,19 @@ class ResultadoURL:
     senales: tuple[str, ...]
     url_captura: str | None
     clave_reputacion: str | None = field(default=None, repr=False, compare=False)
+    indicadores: tuple[str, ...] = ()
+
+
+MENSAJES_URL = {
+    "dominio_incrustado": "El subdominio contiene un nombre que parece un dominio independiente.",
+    "dominio_ruta": "La ruta del enlace parece comenzar con otro dominio. Comprueba el destino mostrado.",
+    "http": "La conexión HTTP deja los datos enviados sin cifrar.",
+    "usuario_url": "El texto anterior a @ puede ocultar el destino real del enlace.",
+    "ip_literal": "El destino usa una dirección IP literal que dificulta reconocer al propietario.",
+    "acortador": "El enlace está acortado y oculta su destino final.",
+    "host_codificado": "El nombre del destino incluye caracteres codificados con %.",
+    "unicode_confuso": "El dominio contiene caracteres Unicode que pueden confundirse con los de otro nombre.",
+}
 
 
 ESQUEMA = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE | re.ASCII)
@@ -61,7 +74,7 @@ def _senales_direccion(host, registrable, ruta):
         while "." in subdominio:
             candidato = dominio_registrable(subdominio)
             if candidato != registrable and _parece_dominio_publico(candidato):
-                yield "El subdominio contiene un nombre que parece un dominio independiente."
+                yield "dominio_incrustado"
                 break
             subdominio = subdominio.rsplit(".", 1)[0]
 
@@ -77,7 +90,7 @@ def _senales_direccion(host, registrable, ruta):
         if registrable_ruta and registrable_ruta != registrable and (
             coincidencia[1] or _parece_dominio_publico(registrable_ruta)
         ):
-            yield "La ruta del enlace parece comenzar con otro dominio. Comprueba el destino mostrado."
+            yield "dominio_ruta"
 
 
 def analizar_url(texto: str, *, acortadores_conocidos: Collection[str] = ACORTADORES_CONOCIDOS) -> ResultadoURL:
@@ -123,17 +136,17 @@ def analizar_url(texto: str, *, acortadores_conocidos: Collection[str] = ACORTAD
     es_acortador = host in acortadores_conocidos or registrable in acortadores_conocidos
     senales = []
     if partes.scheme == "http":
-        senales.append("La conexión HTTP deja los datos enviados sin cifrar.")
+        senales.append("http")
     if tiene_credenciales:
-        senales.append("El texto anterior a @ puede ocultar el destino real del enlace.")
+        senales.append("usuario_url")
     if ip:
-        senales.append("El destino usa una dirección IP literal que dificulta reconocer al propietario.")
+        senales.append("ip_literal")
     if es_acortador:
-        senales.append("El enlace está acortado y oculta su destino final.")
+        senales.append("acortador")
     if "%" in bruto:
-        senales.append("El nombre del destino incluye caracteres codificados con %.")
+        senales.append("host_codificado")
     if tiene_formas_de_compatibilidad(entrada_host) or any(tiene_caracteres_confusos(e) for e in etiquetas):
-        senales.append("El dominio contiene caracteres Unicode que pueden confundirse con los de otro nombre.")
+        senales.append("unicode_confuso")
     senales.extend(_senales_direccion(host, registrable, partes.path))
     autoridad = f"[{host}]" if ip and ip.version == 6 else host
     clave_reputacion = None
@@ -162,7 +175,7 @@ def analizar_url(texto: str, *, acortadores_conocidos: Collection[str] = ACORTAD
         usa_punycode=nombre_unicode is not None,
         tiene_credenciales=tiene_credenciales,
         es_acortador=es_acortador,
-        senales=tuple(senales),
+        senales=tuple(MENSAJES_URL[i] for i in senales), indicadores=tuple(senales),
         url_captura=url if capturable else None,
         clave_reputacion=clave_reputacion,
     )

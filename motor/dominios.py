@@ -11,7 +11,7 @@ from requests_file import FileAdapter
 from tldextract import TLDExtract
 
 
-DATOS = Path(__file__).with_name("datos_dominios")
+DATOS = Path(__file__).resolve().parents[1] / "datos_dominios"
 ETIQUETA = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 ESCRITURAS = {"LATIN", "CYRILLIC", "GREEK"}
 

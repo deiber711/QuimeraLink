@@ -4,9 +4,17 @@
 
 ## Inspección y captura
 
-La inspección muestra los orígenes y estados HTTP del recorrido, el origen final, su dominio registrable, el título y los destinos declarados por los formularios del HTML estático. Sigue hasta cinco redirecciones y valida cada salto antes de conectarse. Señala los cambios de dominio registrable y los saltos de HTTPS a HTTP, así como los formularios con campos de contraseña o datos financieros que apuntan a otro origen o a una dirección HTTP. Si el recorrido se interrumpe, identifica el último origen que respondió e indica el destino anunciado cuando el servidor lo proporcionó en una redirección válida. La inspección usa solicitudes GET, sin ejecutar JavaScript, cargar recursos de la página ni enviar formularios.
+La inspección muestra los orígenes y estados HTTP del recorrido, el origen final, su dominio registrable, el título y los destinos declarados por los formularios del HTML. Sigue hasta cinco redirecciones y valida cada salto antes de conectarse. Señala los cambios de dominio registrable y los saltos de HTTPS a HTTP, así como los formularios sensibles que apuntan a otro origen o a una dirección HTTP. Si el recorrido se interrumpe, identifica el último origen que respondió y el destino anunciado cuando está disponible.
+
+La revisión completa del escritorio y `--inspeccionar` comparan el HTML recibido con el documento principal renderizado si encuentran scripts o manejadores de eventos. Chromium recibe la misma respuesta HTML, la URL final y la política CSP del sitio. Usa un contexto temporal y peticiones GET sin cookies para scripts, estilos y datos del mismo origen (XHR o Fetch). Los scripts y estilos pueden provenir de otros orígenes públicos. La inspección permite hasta 24 recursos de 2 MiB, con tres descargas simultáneas. Bloquea el envío de formularios, navegaciones posteriores, descargas de archivos y WebSockets.
+
+El navegador espera hasta siete segundos por la carga y observa 1,5 segundos más antes de tomar la muestra. La comparación incluye los campos, las etiquetas sensibles y los destinos declarados. Cuenta formularios repetidos y presenta juntos los nuevos o modificados. Las reglas se aplican a cada muestra y cada regla aporta puntos una sola vez. Los cambios transitorios entre muestras, los pasos que exigen interacción, los marcos y los árboles de sombra quedan fuera de esta observación. Un renderizado incompleto conserva la evidencia estática y su limitación aparece en el informe.
 
 Para identificar campos sensibles, el inspector lee el tipo de control, las indicaciones de autocompletado, los nombres y las etiquetas. Reconoce, entre otros, números de tarjeta, códigos de seguridad e identificadores de cuenta bancaria. Comprueba el origen declarado por el formulario y las alternativas de sus botones, incluidos los controles asociados mediante `form`. Los formularios y destinos creados por JavaScript quedan fuera del análisis estático.
+
+También reconoce códigos de un solo uso por `autocomplete="one-time-code"` y por nombres o etiquetas como «OTP», «clave dinámica» y «código de verificación». El informe cuenta los formularios que los piden y contrasta la marca de la página con el dominio que muestra el formulario. Se aplican las reglas de envío sensible al receptor principal y a los destinos alternativos de los botones. Un código solicitado en un formulario HTTPS del mismo origen, sin otros indicios, aporta cero puntos.
+
+Cuando el HTML anuncia una navegación mediante `<meta http-equiv="refresh">`, el inspector resuelve el destino HTTP o HTTPS con la base declarada hasta ese punto y comprueba su marca y reputación localmente. El informe identifica el origen anunciado y los cambios de dominio o de HTTPS a HTTP. El inspector conserva los formularios de la página recibida y termina allí la visita. Una recarga temporizada sin destino explícito se trata como recarga de la propia página. [Estándar HTML, estado refresh](https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh)
 
 La inspección distingue una página que el servidor no encuentra (HTTP 404 o 410) de un fallo de conexión o una respuesta que impide el acceso. El aviso de disponibilidad aparece en el dictamen y en la exportación JSON. Su resultado no suma puntos de phishing.
 
@@ -14,7 +22,7 @@ El informe de red enumera los dominios con los que se estableció una conexión 
 
 El sitio puede ver tu IP y recibir los identificadores presentes en el enlace. La inspección mantiene los resultados en memoria. Las direcciones del informe omiten las rutas y los parámetros. El sitio proporciona el título mostrado.
 
-La inspección también contrasta las marcas mencionadas en el título o en texto cercano a una solicitud con el dominio de la página. La señal requiere evidencia de un campo para datos personales o credenciales en el HTML recibido.
+La inspección también contrasta las marcas mencionadas en el título o en texto cercano a una solicitud con el dominio de la página. La señal requiere evidencia de un campo para datos personales o credenciales en la misma muestra que contiene la mención de marca.
 
 La captura opcional vuelve a visitar la dirección desde tu conexión. El sitio puede ver tu IP y recibir identificadores incluidos en el enlace. La vista previa muestra una imagen en memoria. Usa un perfil temporal de Chromium con su sandbox, JavaScript habilitado para dibujar la página y descargas deshabilitadas. Solo solicita recursos HTTP o HTTPS públicos, incluidos estilos, fuentes e imágenes de otros dominios, sin seguir redirecciones HTTP ni pulsar botones. Algunas páginas se verán incompletas o no cargarán. Cierra la ventana para descartar la imagen.
 
@@ -58,17 +66,33 @@ La caché de Windows se guarda en `%LOCALAPPDATA%\QuimeraLink\reputacion.sqlite3
 
 Una consulta DNS fallida deja disponible la evidencia RDAP y viceversa. Un registro antiguo o una respuesta positiva en DNS dejan la autenticidad del enlace por confirmar.
 
+## Estructura del proyecto
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| [`motor/`](../motor/) | Coordina el análisis y la revisión completa, inspecciona el sitio, obtiene capturas y genera el dictamen. También contiene las utilidades de red y dominios. |
+| [`analyzers/`](../analyzers/) | Analizadores de URL, marcas, reputación, DNS/RDAP y formularios HTML. |
+| [`interfaz/`](../interfaz/) | Consola (`consola.py`) y aplicación de escritorio con Qt (`escritorio.py`). |
+| [`datos_dominios/`](../datos_dominios/) | Catálogo de marcas, sufijos públicos, caracteres confundibles y directorio RDAP. |
+| [`recursos/`](../recursos/) | Icono de la aplicación y materiales gráficos. |
+| [`evaluacion/`](../evaluacion/) | Preparación de datos, captura de evidencia, métricas e informes de evaluación. |
+| [`tests/`](../tests/) | Pruebas, escenarios compartidos y datos de prueba. |
+| [`dependencias/`](../dependencias/) | Requisitos de la aplicación y de desarrollo. |
+| `build/` y `dist/` | Archivos locales de compilación y ejecutables generados, respectivamente. |
+
+Desde la raíz se ejecutan `iniciar.cmd`, `main.py` y `construir.ps1`. Los módulos `analisis.py`, `informe.py`, `inspeccion.py`, `marcas.py` y `revision.py` conservan los imports de versiones anteriores.
+
 ## Desarrollo y distribución
 
 Para abrir el programa durante el desarrollo en Windows, haz doble clic en `iniciar.cmd`. El archivo usa el Python de `.venv` cuando ese entorno existe en la carpeta del proyecto.
 
-La interfaz de escritorio usa Qt para Python (PySide6). El flujo de un clic se puede reutilizar con `revision.analizar_completo(enlace)`. La consola conserva los modos de consulta seleccionados mediante sus opciones.
+La interfaz de escritorio usa Qt para Python (PySide6). El flujo de un clic se puede reutilizar con `motor.revision.analizar_completo(enlace)`. La consola conserva los modos de consulta seleccionados mediante sus opciones.
 
 Desde Windows con Python 3.10 a 3.15:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r dependencias/requirements-dev.txt
 .\.venv\Scripts\python.exe -m playwright install chromium
 .\iniciar.cmd
 .\.venv\Scripts\python.exe -m pytest -q
@@ -82,15 +106,23 @@ python -m pip install pyinstaller
 .\construir.ps1
 ```
 
-El archivo resultante es `dist/QuimeraLink.exe`. Incluye Python, la interfaz, Chromium y las tablas de sufijos y Unicode para el análisis sin conexión. El usuario solo necesita el ejecutable. La compilación usa la revisión de Chromium correspondiente a la versión de Playwright instalada.
+El archivo resultante es `dist/QuimeraLink.exe`. Incluye Python, la interfaz, Chromium y las tablas de sufijos y Unicode para el análisis sin conexión. El usuario solo necesita el ejecutable. La compilación usa la revisión de Chromium correspondiente a la versión de Playwright instalada y guarda la especificación de PyInstaller en `build/especificaciones/`.
 
 Las tablas de `datos_dominios` corresponden a la revisión del 20 de noviembre de 2026 de la Public Suffix List y a la versión 16.0.0 de la tabla de caracteres confusos de Unicode. Los archivos incluyen las licencias correspondientes. [Revisión de la PSL](https://github.com/publicsuffix/list/commit/d7d7f1fd55166aaf73ad2f526e72634490acd9c8) · [Tabla Unicode 16.0.0](https://www.unicode.org/Public/security/16.0.0/confusables.txt)
 
 ## Consola
 
-La consola y la función `informe.generar_informe(resultado, inspeccion=None)` ofrecen el dictamen de las reglas v1. Para obtener el resumen en JSON, ejecuta `python main.py https://example.com --json`. Se puede combinar con `--dns-rdap` o `--inspeccionar`. El JSON incluye el host, los motivos, las fuentes y sus fechas, el alcance solicitado y las limitaciones. La aplicación lo imprime en la consola y mantiene el historial desactivado.
+La consola y la función `motor.informe.generar_informe(resultado, inspeccion=None)` ofrecen el dictamen de las reglas v5. Para obtener el resumen en JSON, ejecuta `python main.py https://example.com --json`. Se puede combinar con `--dns-rdap` o `--inspeccionar`. El campo `html` describe el documento original. El campo `javascript` indica el estado de la observación, el total de formularios renderizados y los campos sensibles y orígenes de envío de los formularios nuevos o modificados. Un total nulo indica que no se obtuvo una muestra renderizada. El JSON conserva los motivos, las fuentes y sus fechas, el alcance solicitado y las limitaciones.
 
-El puntaje suma una sola vez por análisis cada regla aplicable, hasta 100. Una coincidencia de reputación vigente aporta 70 puntos. Una posible suplantación de marca aporta 35. Un formulario de contraseña en esa misma página con indicios de suplantación aporta 20. Un formulario sensible con destino en otro dominio sin relación documentada aporta 20. El uso de HTTP en la página que recoge esos datos o en su receptor aporta 10. Un dominio registrado hace menos de 30 días aporta 10 si RDAP informa la fecha y el registro corresponde al dominio evaluado. La reputación también cubre los destinos anunciados durante la inspección.
+El puntaje suma una sola vez por análisis cada regla aplicable, hasta 100. Una coincidencia de reputación vigente aporta 70 puntos. Una posible suplantación de marca aporta 35. Si esa misma página pide una contraseña, un código de un solo uso o ambos, la regla de credenciales aporta 20. Un formulario sensible con destino en otro dominio sin relación documentada aporta 20. El uso de HTTP en la página que recoge esos datos o en su receptor aporta 10. Un dominio registrado hace menos de 30 días aporta 10 si RDAP informa la fecha y el registro corresponde al dominio evaluado. La reputación también cubre los destinos anunciados durante la inspección.
+
+El dictamen evalúa también las señales léxicas de la URL inicial y de los destinos anunciados. Toma el mayor peso léxico del recorrido. El usuario delante de @ aporta 15, el dominio incrustado o los caracteres confundibles 12, el host codificado o un dominio aparente al inicio de la ruta 8, una IP literal 5 y un acortador conocido 3. Al observar suplantación de marca se excluyen del aporte léxico los caracteres confundibles y el dominio incrustado para reducir el doble conteo. Un certificado rechazado aporta 10. Un salto de HTTPS a HTTP aporta 8 cuando no se puntuó el certificado ni el envío sensible por HTTP.
+
+La resolución DNS y la disponibilidad de la página aportan contexto y cobertura. Un dominio inexistente, una consulta fallida, HTTP por sí solo y la aparición de un formulario legítimo mantienen su peso en cero. La captura visual es una vista previa. El escritorio muestra el índice como porcentaje de la escala de indicios y presenta «sin estimar» cuando tiene cero puntos y cobertura parcial.
+
+Desde la versión 5, un parecido ortográfico aislado conserva el aviso de marca. Para sumar además los 20 puntos por credenciales se necesita una señal de suplantación en el contenido de esa misma muestra o una coincidencia de marca más fuerte en el host. Los destinos HTTPS del catálogo que corresponden a la misma entidad o a su proveedor de acceso documentado conservan el recorrido en el informe. Las etiquetas de campos deben corresponder a controles editables para usarse como evidencia de solicitud de datos. Si RDAP publica varias fechas de registro válidas y distintas, la antigüedad queda sin determinar. La comparación por dominio de CERT Polska se detiene en el dominio registrable, incluidos los sufijos privados de la PSL.
+
+[Revisión de falsos positivos del 29 de noviembre de 2026](revision-falsos-positivos.md)
 
 Desde 40 puntos el nivel es **Sospechosa** y desde 70 es **Alto riesgo**. Por debajo de 40, un indicio o una observación técnica merece **Precaución**. Sin indicios, una comprobación pendiente da **Inconcluso**. La cobertura se refiere a las comprobaciones solicitadas. Una lista ausente o vencida mantiene la cobertura parcial incluso si otra fuente activa la alerta. Los pesos son provisionales y requieren evaluación con enlaces etiquetados antes de interpretar el rendimiento del detector.
 
@@ -112,7 +144,9 @@ Una URL sola solicita análisis. `--actualizar-reputacion` se ejecuta sin URL y 
 - `analyzers.url_analyzer.analizar_url(texto)` devuelve el destino normalizado, las partes del dominio y señales técnicas. La dirección apta para captura puede contener parámetros privados.
 - `analyzers.brand_analyzer.analizar_marca(url)` acepta una dirección o el resultado del analizador de URL. Devuelve `estado`, `puntos_sugeridos`, `marca` y `explicacion`. Una referencia oficial del catálogo recibe `ausente` y 0 puntos de suplantación. Un indicio de imitación recibe `observado` y 35 puntos sugeridos. Las señales técnicas de la dirección se evalúan por separado.
 - `analyzers.reputation.analizar_reputacion(url)` devuelve las evidencias por fuente y `puntos_sugeridos`. `actualizar_listas()` descarga las listas y devuelve el resultado de cada fuente.
-- `analisis.analizar(texto)` combina URL, marca y reputación para escritorio y consola. Expone la reputación en `reputacion` y el resultado de marca en `analisis_marca`. La interfaz está en `escritorio.py` y la navegación en `captura.py`.
-- `analisis.analizar(texto, consultar_dominio=True)` añade `dns_rdap` al resultado. `analyzers.rdap_dns.analizar_dns_rdap(url)` devuelve solo el informe de DNS y RDAP.
+- `motor.analisis.analizar(texto)` combina URL, marca y reputación para escritorio y consola. Expone la reputación en `reputacion` y el resultado de marca en `analisis_marca`.
+- `motor.analisis.analizar(texto, consultar_dominio=True)` añade `dns_rdap` al resultado. `analyzers.rdap_dns.analizar_dns_rdap(url)` devuelve solo el informe de DNS y RDAP.
 
-`inspeccion.inspeccionar(url)` devuelve los pasos HTTP, el título, los formularios observados y el motivo si la inspección queda incompleta. `inspeccion.describir(resultado)` genera el informe de texto para escritorio y consola.
+`motor.inspeccion.inspeccionar(url)` devuelve los pasos HTTP, el título, los formularios observados y el motivo si la inspección queda incompleta. `motor.inspeccion.describir(resultado)` genera el informe de texto para escritorio y consola.
+
+`motor.inspeccion.analizar_html(html, url)` acepta el texto de un documento y la URL de la página. Devuelve la evidencia del documento y una posible limitación de lectura sin iniciar conexiones. La URL completa del meta refresh sirve para la comparación local de reputación y puede contener parámetros privados. Usa el informe para exportar solo el origen.

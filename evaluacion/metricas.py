@@ -6,7 +6,7 @@ from random import Random
 from unicodedata import normalize
 
 from evaluacion.dataset import fecha_publicacion
-from informe import PESOS, UMBRALES, dictaminar
+from motor.informe import PESOS, UMBRALES, dictaminar
 
 
 MODOS = ("A", "B", "C")

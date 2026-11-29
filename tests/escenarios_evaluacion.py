@@ -1,12 +1,12 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from analisis import analizar
+from motor.analisis import analizar
 from analyzers import reputation as rep
 from analyzers.rdap_dns import ResultadoDNS, ResultadoDominio, ResultadoRDAP
-from informe import generar_informe
-from inspeccion import inspeccionar
-from test_inspeccion import html, redireccion, simular
+from motor.informe import generar_informe
+from motor.inspeccion import inspeccionar
+from tests.test_inspeccion import html, redireccion, simular
 
 
 CORTE = datetime(2026, 11, 24, 12, tzinfo=timezone.utc)

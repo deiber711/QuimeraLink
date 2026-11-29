@@ -10,11 +10,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from analisis import analizar
+from motor.analisis import analizar
 from analyzers import reputation as rep
-from inspeccion import describir, inspeccionar
+from motor.inspeccion import describir, inspeccionar
 from main import main
-from test_inspeccion import redireccion, respuesta, simular
+from tests.test_inspeccion import redireccion, respuesta, simular
 
 
 AHORA = datetime(2026, 11, 21, 20, 0, tzinfo=timezone.utc)
@@ -85,6 +85,14 @@ def test_coincidencia_fuerte_unica_y_marca_conservada():
     assert resultado.reputacion.puntos_sugeridos == 70
     assert resultado.analisis_marca.puntos_sugeridos == 35
     assert any("PayPal" in senal for senal in resultado.senales)
+
+
+def test_lista_no_contagia_un_sufijo_publico_o_una_plataforma():
+    guardar(rep.CERT_POLSKA, "github.io\nco.uk\nalerta.github.io\n")
+    for host in ("vecino.github.io", "empresa.co.uk"):
+        assert rep.analizar_reputacion(host).puntos_sugeridos == 0
+    for host in ("github.io", "alerta.github.io", "a.alerta.github.io"):
+        assert rep.analizar_reputacion(host).puntos_sugeridos == 70
 
 
 def test_copia_ausente_corrupta_o_vencida(cache_local):

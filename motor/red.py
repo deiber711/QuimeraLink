@@ -84,7 +84,8 @@ def _interrumpir(canal):
 
 
 @contextmanager
-def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, al_conectar=None):
+def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, al_conectar=None,
+                      al_validar_tls=None):
     partes = urlsplit(url)
     puerto = partes.port or (443 if partes.scheme == 'https' else 80)
     ip = resolver(partes.hostname, puerto, timeout=min(5, plazo_restante(limite)))
@@ -98,6 +99,8 @@ def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, a
         tcp.settimeout(min(5, plazo_restante(limite)))
         canal = tls.wrap_socket(tcp, server_hostname=partes.hostname) if partes.scheme == 'https' else tcp
         with closing(canal), closing(http.client.HTTPConnection(partes.hostname, puerto)) as conexion:
+            if al_validar_tls is not None and partes.scheme == 'https':
+                al_validar_tls(canal)
             conexion.sock = canal
             canal.settimeout(min(5, plazo_restante(limite)))
             alarma = Timer(plazo_restante(limite), _interrumpir, args=(canal,))

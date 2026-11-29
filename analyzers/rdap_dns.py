@@ -13,8 +13,8 @@ from unicodedata import category
 from urllib.parse import urlencode, urljoin, urlsplit
 
 from analyzers.url_analyzer import ResultadoURL, analizar_url
-from dominios import DATOS, normalizar_dominio, separar_dominio
-from red import DestinoNoPublico, estado_error_dns, plazo_restante, resolver_publico, solicitar_publico
+from motor.dominios import DATOS, normalizar_dominio, separar_dominio
+from motor.red import DestinoNoPublico, estado_error_dns, plazo_restante, resolver_publico, solicitar_publico
 
 
 DNS = 'https://dns.google/resolve'
@@ -245,12 +245,16 @@ def _registro_rdap(dominio, servidor, datos, ahora):
     if not isinstance(nombre, str) or normalizar_dominio(nombre)[0] != dominio:
         raise ValueError('El registro corresponde a otro dominio.')
     fechas = {}
+    registros = set()
     for evento in _filas(datos, 'events'):
         accion = evento.get('eventAction')
         if accion in ('registration', 'expiration', 'last changed') and (fecha := _fecha(evento.get('eventDate'))):
             if accion == 'expiration' or fecha <= ahora:
                 fechas[accion] = max(fecha, fechas.get(accion, fecha))
-    registro = fechas.get('registration')
+                if accion == 'registration':
+                    registros.add(fecha)
+    # Las fechas contradictorias no sustentan la regla de registro reciente.
+    registro = registros.pop() if len(registros) == 1 else None
     estados = datos.get('status')
     estados = tuple(dict.fromkeys(filter(None, map(_texto_publico, estados[:25])))) if isinstance(estados, list) else ()
     return ResultadoRDAP(dominio, 'observado', servidor=servidor, registro=registro,

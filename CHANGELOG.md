@@ -1,6 +1,11 @@
 # Historial de cambios
 
-## En desarrollo
+## v1.5
+
+- La revisión de formularios compara el HTML inicial con el documento después de cargar JavaScript. Reconoce contraseñas, claves dinámicas y datos financieros.
+- Las reglas reducen avisos de marca en accesos autorizados y requieren corroboración para combinar similitud ortográfica con solicitud de credenciales. El informe distingue un índice sin estimar de un puntaje de cero.
+- Las pruebas y el protocolo de evaluación incorporan muestras reproducibles, candidatos de Tranco y consultas a registros públicos de certificados. La [revisión de falsos positivos](docs/revision-falsos-positivos.md) documenta el alcance de las muestras.
+- El motor, la interfaz y las dependencias se organizan en carpetas separadas. El ejecutable para Windows incorpora el icono de QuimeraLink.
 
 - El programa, el ejecutable de Windows y el repositorio adoptan el nombre QuimeraLink.
 

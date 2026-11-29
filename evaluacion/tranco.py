@@ -4,7 +4,7 @@ import csv
 from hashlib import sha256
 import re
 
-from dominios import DATOS, normalizar_dominio, separar_dominio
+from motor.dominios import DATOS, normalizar_dominio, separar_dominio
 from evaluacion.archivos import escribir_json, escritura_atomica, sha256_archivo
 from evaluacion.dataset import SEMILLA
 

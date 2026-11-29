@@ -1,5 +1,5 @@
 {
-  "fecha_revision": "2026-11-21",
+  "fecha_revision": "2026-11-29",
   "marcas": [
     {
       "nombre": "Bancolombia",
@@ -1340,7 +1340,9 @@
       "nombre": "Cl@ve",
       "categoria": "tramites",
       "region": "ES",
-      "distintivos": ["pasarelaclave"],
+      "distintivos": [
+        "pasarelaclave"
+      ],
       "dominios": {
         "clave.gob.es": "https://clave.gob.es/"
       },
@@ -1707,6 +1709,10 @@
       ],
       "dominios": {
         "t-mobile.com": "https://www.t-mobile.com/"
+      },
+      "parecidos_verificados": {
+        "mobile.de": "https://www.mobile.de/en/service/agbPublic",
+        "www.mobile.de": "https://www.mobile.de/en/service/agbPublic"
       }
     },
     {
@@ -1790,7 +1796,9 @@
         "office"
       ],
       "dominios": {
-        "microsoft.com": "https://www.microsoft.com/"
+        "microsoft.com": "https://www.microsoft.com/",
+        "office365.com": "https://learn.microsoft.com/en-us/exchange/reference/admin-api-get-started",
+        "office365.us": "https://learn.microsoft.com/en-us/exchange/reference/admin-api-get-started"
       },
       "autenticacion": {
         "login.microsoftonline.com": "https://learn.microsoft.com/en-us/entra/identity-platform/msal-client-application-configuration",
@@ -1814,10 +1822,200 @@
         "gmail"
       ],
       "dominios": {
-        "google.com": "https://www.google.com/"
+        "google.com": "https://www.google.com/",
+        "google.com.tr": "https://www.google.com/supported_domains",
+        "google.bi": "https://www.google.com/supported_domains",
+        "google.cn": "https://www.google.com/supported_domains",
+        "google.de": "https://www.google.com/supported_domains",
+        "google.com.hk": "https://www.google.com/supported_domains",
+        "google.co.uk": "https://www.google.com/supported_domains",
+        "google.com.br": "https://www.google.com/supported_domains",
+        "google.com.co": "https://www.google.com/supported_domains",
+        "google.com.mx": "https://www.google.com/supported_domains",
+        "google.com.ar": "https://www.google.com/supported_domains",
+        "google.cl": "https://www.google.com/supported_domains",
+        "google.es": "https://www.google.com/supported_domains",
+        "gmail.com": "https://support.google.com/mail/answer/8494",
+        "google.ad": "https://www.google.com/supported_domains",
+        "google.ae": "https://www.google.com/supported_domains",
+        "google.com.af": "https://www.google.com/supported_domains",
+        "google.com.ag": "https://www.google.com/supported_domains",
+        "google.al": "https://www.google.com/supported_domains",
+        "google.am": "https://www.google.com/supported_domains",
+        "google.co.ao": "https://www.google.com/supported_domains",
+        "google.as": "https://www.google.com/supported_domains",
+        "google.at": "https://www.google.com/supported_domains",
+        "google.com.au": "https://www.google.com/supported_domains",
+        "google.az": "https://www.google.com/supported_domains",
+        "google.ba": "https://www.google.com/supported_domains",
+        "google.com.bd": "https://www.google.com/supported_domains",
+        "google.be": "https://www.google.com/supported_domains",
+        "google.bf": "https://www.google.com/supported_domains",
+        "google.bg": "https://www.google.com/supported_domains",
+        "google.com.bh": "https://www.google.com/supported_domains",
+        "google.bj": "https://www.google.com/supported_domains",
+        "google.com.bn": "https://www.google.com/supported_domains",
+        "google.com.bo": "https://www.google.com/supported_domains",
+        "google.bs": "https://www.google.com/supported_domains",
+        "google.bt": "https://www.google.com/supported_domains",
+        "google.co.bw": "https://www.google.com/supported_domains",
+        "google.by": "https://www.google.com/supported_domains",
+        "google.com.bz": "https://www.google.com/supported_domains",
+        "google.ca": "https://www.google.com/supported_domains",
+        "google.cd": "https://www.google.com/supported_domains",
+        "google.cf": "https://www.google.com/supported_domains",
+        "google.cg": "https://www.google.com/supported_domains",
+        "google.ch": "https://www.google.com/supported_domains",
+        "google.ci": "https://www.google.com/supported_domains",
+        "google.co.ck": "https://www.google.com/supported_domains",
+        "google.cm": "https://www.google.com/supported_domains",
+        "google.co.cr": "https://www.google.com/supported_domains",
+        "google.com.cu": "https://www.google.com/supported_domains",
+        "google.cv": "https://www.google.com/supported_domains",
+        "google.com.cy": "https://www.google.com/supported_domains",
+        "google.cz": "https://www.google.com/supported_domains",
+        "google.dj": "https://www.google.com/supported_domains",
+        "google.dk": "https://www.google.com/supported_domains",
+        "google.dm": "https://www.google.com/supported_domains",
+        "google.com.do": "https://www.google.com/supported_domains",
+        "google.dz": "https://www.google.com/supported_domains",
+        "google.com.ec": "https://www.google.com/supported_domains",
+        "google.ee": "https://www.google.com/supported_domains",
+        "google.com.eg": "https://www.google.com/supported_domains",
+        "google.com.et": "https://www.google.com/supported_domains",
+        "google.fi": "https://www.google.com/supported_domains",
+        "google.com.fj": "https://www.google.com/supported_domains",
+        "google.fm": "https://www.google.com/supported_domains",
+        "google.fr": "https://www.google.com/supported_domains",
+        "google.ga": "https://www.google.com/supported_domains",
+        "google.ge": "https://www.google.com/supported_domains",
+        "google.gg": "https://www.google.com/supported_domains",
+        "google.com.gh": "https://www.google.com/supported_domains",
+        "google.com.gi": "https://www.google.com/supported_domains",
+        "google.gl": "https://www.google.com/supported_domains",
+        "google.gm": "https://www.google.com/supported_domains",
+        "google.gr": "https://www.google.com/supported_domains",
+        "google.com.gt": "https://www.google.com/supported_domains",
+        "google.gy": "https://www.google.com/supported_domains",
+        "google.hn": "https://www.google.com/supported_domains",
+        "google.hr": "https://www.google.com/supported_domains",
+        "google.ht": "https://www.google.com/supported_domains",
+        "google.hu": "https://www.google.com/supported_domains",
+        "google.co.id": "https://www.google.com/supported_domains",
+        "google.ie": "https://www.google.com/supported_domains",
+        "google.co.il": "https://www.google.com/supported_domains",
+        "google.im": "https://www.google.com/supported_domains",
+        "google.co.in": "https://www.google.com/supported_domains",
+        "google.iq": "https://www.google.com/supported_domains",
+        "google.is": "https://www.google.com/supported_domains",
+        "google.it": "https://www.google.com/supported_domains",
+        "google.je": "https://www.google.com/supported_domains",
+        "google.com.jm": "https://www.google.com/supported_domains",
+        "google.jo": "https://www.google.com/supported_domains",
+        "google.co.jp": "https://www.google.com/supported_domains",
+        "google.co.ke": "https://www.google.com/supported_domains",
+        "google.com.kh": "https://www.google.com/supported_domains",
+        "google.ki": "https://www.google.com/supported_domains",
+        "google.kg": "https://www.google.com/supported_domains",
+        "google.co.kr": "https://www.google.com/supported_domains",
+        "google.com.kw": "https://www.google.com/supported_domains",
+        "google.kz": "https://www.google.com/supported_domains",
+        "google.la": "https://www.google.com/supported_domains",
+        "google.com.lb": "https://www.google.com/supported_domains",
+        "google.li": "https://www.google.com/supported_domains",
+        "google.lk": "https://www.google.com/supported_domains",
+        "google.co.ls": "https://www.google.com/supported_domains",
+        "google.lt": "https://www.google.com/supported_domains",
+        "google.lu": "https://www.google.com/supported_domains",
+        "google.lv": "https://www.google.com/supported_domains",
+        "google.com.ly": "https://www.google.com/supported_domains",
+        "google.co.ma": "https://www.google.com/supported_domains",
+        "google.md": "https://www.google.com/supported_domains",
+        "google.me": "https://www.google.com/supported_domains",
+        "google.mg": "https://www.google.com/supported_domains",
+        "google.mk": "https://www.google.com/supported_domains",
+        "google.ml": "https://www.google.com/supported_domains",
+        "google.com.mm": "https://www.google.com/supported_domains",
+        "google.mn": "https://www.google.com/supported_domains",
+        "google.com.mt": "https://www.google.com/supported_domains",
+        "google.mu": "https://www.google.com/supported_domains",
+        "google.mv": "https://www.google.com/supported_domains",
+        "google.mw": "https://www.google.com/supported_domains",
+        "google.com.my": "https://www.google.com/supported_domains",
+        "google.co.mz": "https://www.google.com/supported_domains",
+        "google.com.na": "https://www.google.com/supported_domains",
+        "google.com.ng": "https://www.google.com/supported_domains",
+        "google.com.ni": "https://www.google.com/supported_domains",
+        "google.ne": "https://www.google.com/supported_domains",
+        "google.nl": "https://www.google.com/supported_domains",
+        "google.no": "https://www.google.com/supported_domains",
+        "google.com.np": "https://www.google.com/supported_domains",
+        "google.nr": "https://www.google.com/supported_domains",
+        "google.nu": "https://www.google.com/supported_domains",
+        "google.co.nz": "https://www.google.com/supported_domains",
+        "google.com.om": "https://www.google.com/supported_domains",
+        "google.com.pa": "https://www.google.com/supported_domains",
+        "google.com.pe": "https://www.google.com/supported_domains",
+        "google.com.pg": "https://www.google.com/supported_domains",
+        "google.com.ph": "https://www.google.com/supported_domains",
+        "google.com.pk": "https://www.google.com/supported_domains",
+        "google.pl": "https://www.google.com/supported_domains",
+        "google.pn": "https://www.google.com/supported_domains",
+        "google.com.pr": "https://www.google.com/supported_domains",
+        "google.ps": "https://www.google.com/supported_domains",
+        "google.pt": "https://www.google.com/supported_domains",
+        "google.com.py": "https://www.google.com/supported_domains",
+        "google.com.qa": "https://www.google.com/supported_domains",
+        "google.ro": "https://www.google.com/supported_domains",
+        "google.ru": "https://www.google.com/supported_domains",
+        "google.rw": "https://www.google.com/supported_domains",
+        "google.com.sa": "https://www.google.com/supported_domains",
+        "google.com.sb": "https://www.google.com/supported_domains",
+        "google.sc": "https://www.google.com/supported_domains",
+        "google.se": "https://www.google.com/supported_domains",
+        "google.com.sg": "https://www.google.com/supported_domains",
+        "google.sh": "https://www.google.com/supported_domains",
+        "google.si": "https://www.google.com/supported_domains",
+        "google.sk": "https://www.google.com/supported_domains",
+        "google.com.sl": "https://www.google.com/supported_domains",
+        "google.sn": "https://www.google.com/supported_domains",
+        "google.so": "https://www.google.com/supported_domains",
+        "google.sm": "https://www.google.com/supported_domains",
+        "google.sr": "https://www.google.com/supported_domains",
+        "google.st": "https://www.google.com/supported_domains",
+        "google.com.sv": "https://www.google.com/supported_domains",
+        "google.td": "https://www.google.com/supported_domains",
+        "google.tg": "https://www.google.com/supported_domains",
+        "google.co.th": "https://www.google.com/supported_domains",
+        "google.com.tj": "https://www.google.com/supported_domains",
+        "google.tl": "https://www.google.com/supported_domains",
+        "google.tm": "https://www.google.com/supported_domains",
+        "google.tn": "https://www.google.com/supported_domains",
+        "google.to": "https://www.google.com/supported_domains",
+        "google.tt": "https://www.google.com/supported_domains",
+        "google.com.tw": "https://www.google.com/supported_domains",
+        "google.co.tz": "https://www.google.com/supported_domains",
+        "google.com.ua": "https://www.google.com/supported_domains",
+        "google.co.ug": "https://www.google.com/supported_domains",
+        "google.com.uy": "https://www.google.com/supported_domains",
+        "google.co.uz": "https://www.google.com/supported_domains",
+        "google.com.vc": "https://www.google.com/supported_domains",
+        "google.co.ve": "https://www.google.com/supported_domains",
+        "google.co.vi": "https://www.google.com/supported_domains",
+        "google.com.vn": "https://www.google.com/supported_domains",
+        "google.vu": "https://www.google.com/supported_domains",
+        "google.ws": "https://www.google.com/supported_domains",
+        "google.rs": "https://www.google.com/supported_domains",
+        "google.co.za": "https://www.google.com/supported_domains",
+        "google.co.zm": "https://www.google.com/supported_domains",
+        "google.co.zw": "https://www.google.com/supported_domains",
+        "google.cat": "https://www.google.com/supported_domains"
       },
       "autenticacion": {
         "accounts.google.com": "https://developers.google.com/identity/openid-connect/reference"
+      },
+      "parecidos_verificados": {
+        "mail.ru": "https://help.mail.ru/mail/faq/security/"
       }
     },
     {
@@ -1860,6 +2058,10 @@
       ],
       "dominios": {
         "facebook.com": "https://www.facebook.com/"
+      },
+      "hosts": {
+        "facebook.net": "https://developers.facebook.com/docs/javascript/quickstart/",
+        "connect.facebook.net": "https://developers.facebook.com/docs/javascript/quickstart/"
       }
     },
     {
@@ -1884,7 +2086,8 @@
         "whatsapp.com": "https://www.whatsapp.com/"
       },
       "hosts": {
-        "wa.me": "https://faq.whatsapp.com/5913398998672934"
+        "wa.me": "https://faq.whatsapp.com/5913398998672934",
+        "whatsapp.net": "https://github.com/WhatsApp/proxy"
       }
     },
     {
@@ -1929,6 +2132,10 @@
       ],
       "dominios": {
         "x.com": "https://help.x.com/en/safety-and-security/account-security-tips"
+      },
+      "hosts": {
+        "twitter.com": "https://help.x.com/en/rules-and-policies/x-cookies",
+        "www.twitter.com": "https://help.x.com/en/rules-and-policies/x-cookies"
       }
     },
     {
@@ -1964,14 +2171,18 @@
         "amazon"
       ],
       "dominios": {
-        "amazon.com": "https://www.aboutamazon.com/news/retail/how-to-avoid-amazon-scams"
+        "amazon.com": "https://www.aboutamazon.com/news/retail/how-to-avoid-amazon-scams",
+        "amazon.com.br": "https://developer-docs.amazon.com/sp-api/docs/seller-central-urls",
+        "amazon.com.au": "https://developer-docs.amazon.com/sp-api/docs/seller-central-urls"
       }
     },
     {
       "nombre": "Agaval",
       "categoria": "cuentas_y_autenticacion",
       "region": "CO",
-      "distintivos": ["agaval"],
+      "distintivos": [
+        "agaval"
+      ],
       "dominios": {
         "agaval.com": "https://www.agaval.com/terminos-y-condiciones"
       }
@@ -1980,7 +2191,9 @@
       "nombre": "Falabella",
       "categoria": "cuentas_y_autenticacion",
       "region": "CO",
-      "distintivos": ["falabella"],
+      "distintivos": [
+        "falabella"
+      ],
       "dominios": {
         "falabella.com.co": "https://www.falabella.com.co/falabella-co/page/terminos-y-condiciones"
       }
@@ -1993,7 +2206,11 @@
         "mercadolibre"
       ],
       "dominios": {
-        "mercadolibre.com.co": "https://www.mercadolibre.com.co/l/mediosdepago"
+        "mercadolibre.com.co": "https://www.mercadolibre.com.co/l/mediosdepago",
+        "mercadolivre.com.br": "https://global-selling.mercadolibre.com/landing/about",
+        "mercadolibre.com.ar": "https://global-selling.mercadolibre.com/landing/about",
+        "mercadolibre.com.mx": "https://global-selling.mercadolibre.com/landing/about",
+        "mercadolibre.cl": "https://global-selling.mercadolibre.com/landing/about"
       }
     },
     {
@@ -2027,6 +2244,9 @@
       ],
       "dominios": {
         "shopee.com": "https://shopee.com/"
+      },
+      "hosts": {
+        "shopee.com.br": "https://shopee.com.br/"
       }
     },
     {
@@ -2210,6 +2430,17 @@
       }
     },
     {
+      "nombre": "Eldorado",
+      "categoria": "cuentas_y_autenticacion",
+      "region": "Global",
+      "contextuales": [
+        "eldorado"
+      ],
+      "dominios": {
+        "eldorado.gg": "https://www.eldorado.gg/"
+      }
+    },
+    {
       "nombre": "Epic Games",
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
@@ -2224,6 +2455,17 @@
       }
     },
     {
+      "nombre": "Xbox",
+      "categoria": "cuentas_y_autenticacion",
+      "region": "Global",
+      "distintivos": [
+        "xbox"
+      ],
+      "dominios": {
+        "xbox.com": "https://www.xbox.com/"
+      }
+    },
+    {
       "nombre": "PlayStation",
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
@@ -2235,6 +2477,9 @@
       ],
       "dominios": {
         "playstation.com": "https://www.playstation.com/"
+      },
+      "hosts": {
+        "playstation.net": "https://www.playstation.com/content/dam/global_pdc/nl/corporate/support/manuals/ps5-docs/7000/CFI-70XX_PS5_Safety_Guide_Web%24nl.pdf"
       }
     },
     {
@@ -2246,6 +2491,9 @@
       ],
       "dominios": {
         "nintendo.com": "https://www.nintendo.com/"
+      },
+      "hosts": {
+        "nintendo.net": "https://en-americas-support.nintendo.com/app/answers/detail/a_id/2237"
       }
     },
     {
@@ -2396,6 +2644,9 @@
       },
       "autenticacion": {
         "id.atlassian.com": "https://support.atlassian.com/atlassian-account/docs/log-in-to-your-atlassian-account/"
+      },
+      "hosts": {
+        "atlassian.net": "https://support.atlassian.com/atlassian-cloud/kb/your-site-admin-must-authorize-this-app-error-in-atlassian-cloud-apps/"
       }
     },
     {

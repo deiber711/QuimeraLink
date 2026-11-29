@@ -9,7 +9,7 @@ from unicodedata import normalize
 from urllib.parse import urlsplit
 
 from analyzers.url_analyzer import ResultadoURL, analizar_url
-from dominios import DATOS, esqueleto_visual
+from motor.dominios import DATOS, esqueleto_visual
 
 
 SUSTITUCIONES_VISUALES = str.maketrans({"0": "o", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a"})
@@ -40,6 +40,7 @@ class ResultadoMarca:
     explicacion: str
     coincidencias: tuple[CoincidenciaMarca, ...] = ()
     senales: tuple[str, ...] = ()
+    solo_similitud: bool = False
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class _Marca:
     hosts: frozenset[str]
     autenticacion: frozenset[str]
     proveedores: frozenset[str]
+    parecidos_verificados: frozenset[str]
 
 
 def normalizar_visual(texto: str) -> str:
@@ -80,7 +82,8 @@ def _catalogo():
                tuple(_nombre(alias) for alias in ficha.get("distintivos", ())),
                tuple(_nombre(alias) for alias in ficha.get("contextuales", ())),
                frozenset(ficha.get("dominios", ())), frozenset(ficha.get("hosts", ())),
-               frozenset(ficha.get("autenticacion", ())), frozenset(ficha.get("proveedores_autenticacion", ())))
+               frozenset(ficha.get("autenticacion", ())), frozenset(ficha.get("proveedores_autenticacion", ())),
+               frozenset(ficha.get("parecidos_verificados", ())))
         for ficha in datos["marcas"]
     )
     plataformas = tuple((ficha["sufijo"], ficha["proveedor"]) for ficha in datos["plataformas_autenticacion"])
@@ -228,7 +231,7 @@ def _evaluar(host: str, registrable: str | None, etiquetas: tuple[str, ...]) -> 
                      for n in subdominios for alias in marca.distintivos)):
             explicacion = f"La dirección usa un nombre de {marca.nombre} fuera de sus dominios de referencia."
             hallazgos.append((1, marca.nombre, explicacion))
-        elif (any(_es_similar(formas[n], alias, con_contexto=n in contexto_edicion or n in sector,
+        elif host not in marca.parecidos_verificados and (any(_es_similar(formas[n], alias, con_contexto=n in contexto_edicion or n in sector,
                               es_principal=n == principal)
                   for n in candidatos_edicion | sector for alias in marca.distintivos)
               or any(n.texto != alias.texto and _dentro_de_ediciones(n.texto, alias.texto,
@@ -239,9 +242,9 @@ def _evaluar(host: str, registrable: str | None, etiquetas: tuple[str, ...]) -> 
 
     if hallazgos:
         hallazgos.sort(key=lambda hallazgo: hallazgo[0])
-        _, marca, explicacion = hallazgos[0]
+        prioridad, marca, explicacion = hallazgos[0]
         return ResultadoMarca("observado", PUNTOS_SUPLANTACION, marca, explicacion, coincidencias,
-                              tuple(senal for _, _, senal in hallazgos))
+                              tuple(senal for _, _, senal in hallazgos), solo_similitud=prioridad == 2)
     explicacion = ("El proveedor aloja accesos de varias organizaciones. La identidad del cliente sigue sin verificar."
                    if compartidas else "No se observó suplantación de las marcas del catálogo.")
     return ResultadoMarca("ausente", 0, None, explicacion, coincidencias)
@@ -283,6 +286,14 @@ def cliente_de_proveedor(host_origen, registrable_origen, host_destino):
                 or _es_dominio_de_marca(marca, host_origen, registrable_origen, compartidas)):
             return marca.nombre
     return None
+
+
+def misma_entidad(host_origen, registrable_origen, host_destino, registrable_destino):
+    marcas, plataformas = _catalogo()
+    origen = {c.nombre for c in _coincidencias_oficiales(
+        marcas, host_origen, registrable_origen, _plataformas_del_host(host_origen, plataformas))}
+    return bool(origen) and any(c.nombre in origen for c in _coincidencias_oficiales(
+        marcas, host_destino, registrable_destino, _plataformas_del_host(host_destino, plataformas)))
 
 
 def es_opcion_de_proveedor(texto, href):

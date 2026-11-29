@@ -4,11 +4,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from analisis import analizar
+from motor.analisis import analizar
 from analyzers import brand_analyzer
 from analyzers.brand_analyzer import analizar_marca, normalizar_visual
 from analyzers.url_analyzer import analizar_url
-from dominios import DATOS
+from motor.dominios import DATOS
 
 
 @pytest.mark.parametrize(
@@ -20,6 +20,9 @@ from dominios import DATOS
         ("pse.com.co", "PSE"),
         ("registro.pse.com.co", "PSE"),
         ("login.microsoftonline.com", "Microsoft"),
+        ("google.bi", "Google"),
+        ("google.com.tr", "Google"),
+        ("atlassian.net", "Atlassian"),
     ],
 )
 def test_referencia_oficial_ausente(direccion, marca):
@@ -67,6 +70,7 @@ def test_suplantacion_observada(direccion, marca):
         "visa-colombia.example",
         "portal.example/paypal?empresa=nequi",
         "nequi.okta.com",
+        "mail.ru", "mobile.de",
     ],
 )
 def test_palabra_ambigua_o_mencion_fuera_del_host(direccion):

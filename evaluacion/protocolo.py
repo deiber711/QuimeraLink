@@ -7,15 +7,14 @@ import ssl
 import subprocess
 import unicodedata
 
-from dominios import DATOS
+from motor.dominios import DATOS
 from evaluacion.archivos import ahora_utc, escribir_json, leer_json, sha256_archivo
-from informe import PESOS, UMBRALES, VERSION_REGLAS
+from motor.informe import PESOS, UMBRALES, VERSION_REGLAS
 
 
 RAIZ = Path(__file__).resolve().parents[1]
-DIRECTORIOS = ("analyzers", "datos_dominios", "evaluacion")
-ARCHIVOS = ("analisis.py", "revision.py", "informe.py", "inspeccion.py", "red.py", "dominios.py",
-            "requirements.txt")
+DIRECTORIOS = ("motor", "analyzers", "datos_dominios", "evaluacion")
+ARCHIVOS = ("dependencias/requirements.txt",)
 DEPENDENCIAS = ("idna", "tldextract", "requests", "requests-file", "certifi", "charset-normalizer",
                 "urllib3", "filelock", "matplotlib", "contourpy", "cycler", "fonttools", "kiwisolver",
                 "numpy", "packaging", "pillow", "pyparsing", "python-dateutil", "six")

@@ -5,11 +5,13 @@ from dataclasses import asdict
 from datetime import datetime
 from hashlib import sha256
 import sqlite3
+from time import monotonic
 from urllib.parse import urlsplit
 
 from analyzers import reputation as rep
 from evaluacion.archivos import ahora_utc, escribir_json, escribir_jsonl, leer_json, leer_jsonl, sha256_archivo
-from revision import analizar_completo
+from evaluacion.certificados import FUENTE_CT, PLAZO_CT_CASO, PLAZO_CT_HOST, consultar_ct
+from motor.revision import analizar_completo
 
 
 def _serializar(objeto):
@@ -63,6 +65,32 @@ def resumir_reputacion(saltos):
     return dict(estado=estado, coincidencias=coincidencias, limitaciones=faltantes)
 
 
+def _pasos_con_certificados(inspeccion):
+    limite_ct = monotonic() + PLAZO_CT_CASO
+    consultados = {}
+    pasos = []
+    for paso in inspeccion.pasos:
+        origen = urlsplit(paso.origen)
+        certificado = paso.certificado_tls
+        if origen.scheme != "https":
+            tls = dict(estado="no_aplicable")
+            ct = dict(estado="no_aplicable", motivo="salto_http")
+        elif certificado is None:
+            tls = dict(estado="desconocido")
+            ct = dict(estado="no_consultado", motivo="tls_no_observado")
+        else:
+            tls = _serializar(certificado)
+            tls["estado"] = "observado" if certificado.inicio_validez and certificado.sha256 else "parcial"
+            if origen.hostname not in consultados:
+                consultados[origen.hostname] = consultar_ct(origen.hostname, limite_ct)
+            ct = consultados[origen.hostname]
+        pasos.append(dict(origen=paso.origen, http=paso.estado, destino_anunciado=paso.origen_redireccion,
+                          redireccion_html=paso.redireccion_html,
+                          senales_marca=paso.senales_marca_destino, puntos_marca=paso.puntos_marca_destino,
+                          certificado_tls=tls, historial_ct=ct))
+    return pasos
+
+
 def capturar_caso(caso, ruta_cache, corte):
     inicio = ahora_utc()
     consultadas = {}
@@ -72,16 +100,12 @@ def capturar_caso(caso, ruta_cache, corte):
         consultadas[id(resultado)] = (url.clave_reputacion, rep.fuentes_aplicables(url))
         return resultado
 
-    revision = analizar_completo(caso["url"], consultar_reputacion=consultar)
+    revision = analizar_completo(caso["url"], consultar_reputacion=consultar, capturar_tls=True)
     inspeccion = revision.inspeccion
     resultado = revision.resultado
     dominio = resultado.dns_rdap
     marca = resultado.analisis_marca
-    pasos = [
-        dict(origen=p.origen, http=p.estado, destino_anunciado=p.origen_redireccion,
-             senales_marca=p.senales_marca_destino, puntos_marca=p.puntos_marca_destino)
-        for p in inspeccion.pasos
-    ]
+    pasos = _pasos_con_certificados(inspeccion)
     saltos = _comprobaciones(revision, consultadas)
     reputacion = resumir_reputacion(saltos)
     comprobaciones = dict(
@@ -93,7 +117,9 @@ def capturar_caso(caso, ruta_cache, corte):
         rdap=_serializar(dominio.rdap),
         fecha_dns_rdap=dominio.fecha_consulta.isoformat(),
         reputacion=saltos,
-        inspeccion=dict(estado="limitada" if inspeccion.limitacion else "completa",
+        inspeccion=dict(estado="limitada" if inspeccion.limitacion or (
+                            inspeccion.javascript and inspeccion.javascript.limitacion) else "completa",
+                        javascript=revision.informe.get("javascript"),
                         pasos=pasos, ultimo_paso=pasos[-1] if pasos else None,
                         dominios_contactados=inspeccion.dominios_contactados, limitacion=inspeccion.limitacion,
                         fallo_acceso=inspeccion.fallo_acceso, senales_contenido=inspeccion.senales_contenido,
@@ -146,7 +172,9 @@ def _capturar(casos, carpeta, plan, ruta_cache, corte, concurrencia):
     else:
         manifiesto = dict(plan=plan, inicio=ahora_utc().isoformat(), estado="incompleta",
                           captura=dict(concurrencia_maxima=concurrencia, dns_sistema_segundos=4,
-                                       dns_segundos=7, rdap_segundos=8, inspeccion_segundos=15))
+                                       dns_segundos=7, rdap_segundos=8, inspeccion_segundos=15,
+                                       ct_fuente=FUENTE_CT, ct_host_segundos=PLAZO_CT_HOST,
+                                       ct_caso_segundos=PLAZO_CT_CASO))
         escribir_json(ruta_manifesto, manifiesto)
     if concurrencia > manifiesto["captura"]["concurrencia_maxima"]:
         raise ValueError("La reanudación debe usar como máximo la concurrencia inicial.")

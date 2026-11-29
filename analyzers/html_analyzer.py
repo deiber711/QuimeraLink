@@ -1,6 +1,7 @@
 """Campos sensibles y destinos declarados en el HTML estático."""
 from collections import defaultdict
 from dataclasses import dataclass
+from hashlib import sha256
 import re
 import unicodedata
 
@@ -12,9 +13,20 @@ class Formulario:
     tiene_password: bool
     datos_financieros: bool = False
     destinos_botones: tuple[str | None, ...] = ()
+    codigo_un_solo_uso: bool = False
+
+    @property
+    def sensible(self):
+        return self.tiene_password or self.datos_financieros or self.codigo_un_solo_uso
 
 
 _PASSWORD = re.compile(r'\b(password|passwd|contrasena|clave de acceso)\b')
+_PERSONAL = re.compile(r'\b(celular|telefono|numero de linea)\b')
+_CODIGO = re.compile(
+    r'\b(otp|totp|one ?time (code|password|passcode)|verification code|'
+    r'(codigo|clave|contrasena) (de (un solo uso|verificacion)|dinamic[oa])|'
+    r'(2fa|mfa) code)\b'
+)
 _FINANZAS = re.compile(
     r'\b(cvv2?|cvc2?|iban|clabe|card ?number|cc ?(number|csc|exp)|'
     r'(credit|debit) card|routing number|bank account|account number|'
@@ -30,7 +42,9 @@ def _tipos(texto):
     texto = ''.join(c for c in unicodedata.normalize('NFKD', texto.casefold())
                     if not unicodedata.combining(c)).replace('_', ' ')
     texto = ' '.join(re.findall(r'\w+', texto))
-    return bool(_PASSWORD.search(texto)), bool(_FINANZAS.search(texto))
+    return {nombre for nombre, patron in (('password', _PASSWORD), ('finanzas', _FINANZAS), ('otp', _CODIGO),
+                                          ('personal', _PERSONAL))
+            if patron.search(texto)}
 
 
 class FormulariosHTML:
@@ -40,6 +54,9 @@ class FormulariosHTML:
         self.actual = None
         self.campos = []
         self.botones = []
+        self.controles = []
+        self.huellas = ()
+        self.solicita_datos = False
         self.etiquetas = {}
         self.etiqueta = None
         self.texto = ''
@@ -63,6 +80,9 @@ class FormulariosHTML:
         if tag not in {'input', 'select', 'textarea', 'button'} or 'disabled' in attrs:
             return
         propietario = (attrs['form'] or '') if 'form' in attrs else self.actual
+        self.controles.append((propietario, (tag, *(attrs.get(k) or '' for k in (
+            'type', 'name', 'id', 'autocomplete', 'formaction', 'formmethod', 'placeholder', 'aria-label')),
+            'hidden' in attrs, 'readonly' in attrs)))
         tipo = (attrs.get('type') or '').lower()
         envio = (tag == 'button' and tipo not in {'button', 'reset'}) or (tag == 'input' and tipo in {'submit', 'image'})
         if envio and ('formaction' in attrs or 'formmethod' in attrs):
@@ -73,12 +93,19 @@ class FormulariosHTML:
             return
         if 'readonly' in attrs or 'hidden' in attrs:
             return
-        descripcion = ' '.join(attrs.get(k) or '' for k in ('id', 'name', 'placeholder', 'aria-label'))
-        password, financiero = _tipos(descripcion)
+        tipos = set()
+        for clave in ('id', 'name', 'placeholder', 'aria-label'):
+            if attrs.get(clave):
+                tipos.update(_tipos(attrs[clave]))
         tokens = set((attrs.get('autocomplete') or '').lower().split())
-        password |= tipo == 'password' or bool(tokens & {'current-password', 'new-password'})
-        financiero |= bool(tokens & _TOKENS_TARJETA)
-        self.campos.append((propietario, identificador if primero else None, self.etiqueta, password, financiero))
+        if tipo == 'password' or tokens & {'current-password', 'new-password'}:
+            tipos.add('password')
+        if tokens & _TOKENS_TARJETA:
+            tipos.add('finanzas')
+        if 'one-time-code' in tokens:
+            tipos.add('otp')
+        editable = tag == 'input' and tipo in ('', 'text', 'number', 'tel', 'password')
+        self.campos.append((propietario, identificador if primero else None, self.etiqueta, tipos, editable))
 
     def datos(self, texto):
         if self.etiqueta is not None and len(self.texto) < 512:
@@ -88,9 +115,7 @@ class FormulariosHTML:
         if tag == 'form':
             self.actual = None
         if tag == 'label' and self.etiqueta is not None:
-            previo = self.etiquetas.get(self.etiqueta, (False, False))
-            p, f = _tipos(self.texto)
-            self.etiquetas[self.etiqueta] = (previo[0] or p, previo[1] or f)
+            self.etiquetas.setdefault(self.etiqueta, set()).update(_tipos(self.texto))
             self.etiqueta = None
 
     def resultados(self, url, base, referencia, origen):
@@ -106,18 +131,17 @@ class FormulariosHTML:
             return origen(referencia(base, accion))
 
         categorias = defaultdict(set)
-        for ref, ident, etiqueta, p, f in self.campos:
-            claves = [('id', ident)] if ident else []
-            if etiqueta and etiqueta[0] == 'label':
-                claves.append(etiqueta)
-            for clave in claves:
-                lp, lf = self.etiquetas.get(clave, (False, False))
-                p, f = p or lp, f or lf
+        for ref, ident, etiqueta, tipos_campo, editable in self.campos:
             tipos = categorias[propietario(ref)]
-            if p:
-                tipos.add('password')
-            if f:
-                tipos.add('finanzas')
+            tipos.update(tipos_campo)
+            etiquetas = set()
+            if ident:
+                etiquetas.update(self.etiquetas.get(('id', ident), ()))
+            if etiqueta and etiqueta[0] == 'label':
+                etiquetas.update(self.etiquetas.get(etiqueta, ()))
+            tipos.update(etiquetas)
+            if editable and etiquetas:
+                self.solicita_datos = True
         alternativas = defaultdict(dict)
         for ref, accion, metodo in self.botones:
             indice = propietario(ref)
@@ -126,10 +150,21 @@ class FormulariosHTML:
                 receptor = destino(a if accion is None else accion, m if metodo is None else metodo)
                 alternativas[indice][receptor] = None
         resultado = []
+        controles = defaultdict(list)
+        for ref, caracteristicas in self.controles:
+            controles[propietario(ref)].append(caracteristicas)
+        huellas = []
         for indice, (accion, metodo) in enumerate(self.forms):
+            # La huella sirve solo para comparar cambios, incluso dentro del mismo origen.
+            objetivo = referencia(base, accion) if accion else url
+            firma = (objetivo.partition('#')[0], (metodo or 'get').lower(),
+                     sorted(controles[indice]))
+            huellas.append(sha256(repr(firma).encode('utf-8', errors='replace')).digest())
             principal = destino(accion, metodo)
             opciones = alternativas[indice]
             opciones.pop(principal, None)
             tipos = categorias[indice]
-            resultado.append(Formulario(principal, 'password' in tipos, 'finanzas' in tipos, tuple(opciones)))
+            resultado.append(Formulario(principal, 'password' in tipos, 'finanzas' in tipos, tuple(opciones),
+                                        codigo_un_solo_uso='otp' in tipos))
+        self.huellas = tuple(huellas)
         return tuple(resultado)

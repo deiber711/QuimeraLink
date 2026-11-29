@@ -17,9 +17,9 @@ from evaluacion.cache import cargar_cache, congelar
 from evaluacion.dataset import cargar_dataset, cargar_particion, dividir, sugerir_grupos
 from evaluacion.metricas import RATIOS, _estimar, recalcular
 from evaluacion.protocolo import identidad
-from escenarios_evaluacion import CORTE, cargar_listas, escenarios, informes_originales
-from informe import dictaminar, recoger_evidencia
-from test_inspeccion import html, redireccion, simular
+from tests.escenarios_evaluacion import CORTE, cargar_listas, escenarios, informes_originales
+from motor.informe import dictaminar, recoger_evidencia
+from tests.test_inspeccion import html, redireccion, simular
 
 
 @pytest.fixture
@@ -44,7 +44,12 @@ def main(args):
 
 def test_equivalencia_con_commit_original(listas):
     esperado = leer_json(Path(__file__).with_name("datos") / "dictamen_fee2273.json")
-    assert informes_originales() == esperado
+    actuales = informes_originales()
+    assert actuales.keys() == esperado.keys()
+    for nombre, informe in actuales.items():
+        html_esperado = (dict(origen="https://nequi-premios.example", formularios_con_codigo_un_solo_uso=0,
+                              origen_meta_refresh=None) if nombre == "sobre_tope_con_redireccion" else None)
+        assert informe == esperado[nombre] | dict(version_reglas=5, html=html_esperado, javascript=None)
     resultado, inspeccion = escenarios()["sobre_tope_con_redireccion"]
     evidencia = recoger_evidencia(resultado, inspeccion)
     assert sum(r["puntos"] for r in evidencia["reglas"]) == 155
@@ -119,7 +124,7 @@ def test_reputacion_desconocida_en_destino_y_ausencia_acotada(listas, tmp_path, 
     ruta_cache = tmp_path / "cache-vencida"
     congelar(listas, ruta_cache, corte.isoformat())
     ruta, _, _ = cargar_cache(ruta_cache)
-    monkeypatch.setattr("revision._renovar", lambda *_: pytest.fail("La evaluación intentó renovar las listas"))
+    monkeypatch.setattr("motor.revision._renovar", lambda *_: pytest.fail("La evaluación intentó renovar las listas"))
     with simular(redireccion("https://nequi-premios.example/"), TimeoutError()):
         registro = captura.capturar_caso(caso, ruta, corte)
     assert registro["reputacion"]["estado"] == "desconocido"
@@ -194,7 +199,7 @@ def test_flujo_de_desarrollo_offline(listas, tmp_path, monkeypatch):
     solicitudes = []
 
     @contextmanager
-    def solicitar(url, tls, limite, al_conectar):
+    def solicitar(url, tls, limite, al_conectar, *, al_validar_tls=None):
         host = urlsplit(url).hostname
         solicitudes.append(host)
         if host == "caido.example":
@@ -217,9 +222,9 @@ def test_flujo_de_desarrollo_offline(listas, tmp_path, monkeypatch):
                 ResultadoRDAP(host, "observado", antiguedad_dias=500))
         return ResultadoDominio(CORTE, ResultadoDNS(host, "resuelve", ""), rdap)
 
-    monkeypatch.setattr("inspeccion._solicitar", solicitar)
-    monkeypatch.setattr("revision.analizar_dns_rdap", registro)
-    monkeypatch.setattr("revision._renovar", lambda *_: pytest.fail("Se intentó renovar la caché"))
+    monkeypatch.setattr("motor.inspeccion._solicitar", solicitar)
+    monkeypatch.setattr("motor.revision.analizar_dns_rdap", registro)
+    monkeypatch.setattr("motor.revision._renovar", lambda *_: pytest.fail("Se intentó renovar la caché"))
     args = ["capturar-desarrollo", centro, cache, desarrollo, "--entorno-aislado", "--concurrencia", "1"]
     assert main(args) == 0
     assert main(args) == 0
@@ -231,7 +236,7 @@ def test_flujo_de_desarrollo_offline(listas, tmp_path, monkeypatch):
     observado = next(e for e in evidencia if e["id"] == "p-1")
     assert observado["comprobaciones"]["reputacion"][1]["url_consultada"].endswith("?token=otro")
     cache.rename(tmp_path / "cache-no-disponible")
-    monkeypatch.setattr("inspeccion._solicitar", lambda *_: pytest.fail("El informe intentó visitar una página"))
+    monkeypatch.setattr("motor.inspeccion._solicitar", lambda *_: pytest.fail("El informe intentó visitar una página"))
     assert main(["informar-desarrollo", centro, desarrollo]) == 0
     metricas = leer_json(desarrollo / "metricas.json")
     a40, _, b40, b70, c40, c70 = metricas["matrices"][6:]
@@ -283,6 +288,10 @@ def test_fijacion_requerida_antes_de_abrir_reserva(listas, tmp_path, monkeypatch
     assert main(["dividir", dataset, particiones]) == 0
     assert main(["congelar-cache", cache, "--origen", listas, "--corte", CORTE.isoformat()]) == 0
     commit = identidad() | {"cambios_sin_commit": False}
+    raiz = Path(__file__).resolve().parents[1]
+    for ruta in ("motor/analisis.py", "motor/red.py", "analyzers/rdap_dns.py", "datos_dominios/marcas.json",
+                 "dependencias/requirements.txt", "evaluacion/requirements.txt"):
+        assert commit["archivos"][ruta] == sha256_archivo(raiz / ruta)
     monkeypatch.setattr("evaluacion.protocolo.identidad", lambda: commit | {"cambios_sin_commit": True})
     assert main(["fijar-final", particiones, cache, protocolo]) == 2
     monkeypatch.setattr("evaluacion.protocolo.identidad", lambda: commit)
