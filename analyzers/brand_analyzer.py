@@ -61,6 +61,7 @@ class _Marca:
     autenticacion: frozenset[str]
     proveedores: frozenset[str]
     parecidos_verificados: frozenset[str]
+    similitud_alias_cortos: bool
 
 
 def normalizar_visual(texto: str) -> str:
@@ -83,7 +84,7 @@ def _catalogo():
                tuple(_nombre(alias) for alias in ficha.get("contextuales", ())),
                frozenset(ficha.get("dominios", ())), frozenset(ficha.get("hosts", ())),
                frozenset(ficha.get("autenticacion", ())), frozenset(ficha.get("proveedores_autenticacion", ())),
-               frozenset(ficha.get("parecidos_verificados", ())))
+               frozenset(ficha.get("parecidos_verificados", ())), ficha.get("similitud_alias_cortos", False))
         for ficha in datos["marcas"]
     )
     plataformas = tuple((ficha["sufijo"], ficha["proveedor"]) for ficha in datos["plataformas_autenticacion"])
@@ -146,8 +147,10 @@ def _es_equivalente(nombre: _Nombre, alias: _Nombre) -> bool:
                 and all(map(_igual_visual, nombre.visual, alias.visual))))
 
 
-def _es_similar(nombre: _Nombre, alias: _Nombre, *, con_contexto: bool, es_principal: bool) -> bool:
-    if len(alias.texto) < 5:
+def _es_similar(nombre: _Nombre, alias: _Nombre, *, con_contexto: bool, es_principal: bool,
+                similitud_alias_cortos: bool) -> bool:
+    longitud_minima = 4 if similitud_alias_cortos else 5
+    if len(alias.texto) < longitud_minima:
         return False
     # La etiqueta completa y el contexto permiten conservar variantes con varios cambios.
     limite = 2 if (len(alias.texto) >= 8 and con_contexto) or (len(alias.texto) >= 10 and es_principal) else 1
@@ -232,7 +235,7 @@ def _evaluar(host: str, registrable: str | None, etiquetas: tuple[str, ...]) -> 
             explicacion = f"La dirección usa un nombre de {marca.nombre} fuera de sus dominios de referencia."
             hallazgos.append((1, marca.nombre, explicacion))
         elif host not in marca.parecidos_verificados and (any(_es_similar(formas[n], alias, con_contexto=n in contexto_edicion or n in sector,
-                              es_principal=n == principal)
+                              es_principal=n == principal, similitud_alias_cortos=marca.similitud_alias_cortos)
                   for n in candidatos_edicion | sector for alias in marca.distintivos)
               or any(n.texto != alias.texto and _dentro_de_ediciones(n.texto, alias.texto,
                      15 * max(len(n.texto), len(alias.texto)) // 100)

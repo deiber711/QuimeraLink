@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from analyzers.brand_analyzer import lineas_catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
-from analyzers.reputation import lineas_actualizacion, lineas_reputacion
+from analyzers.reputation import actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
 from motor.captura import imagen
 from motor.inspeccion import describir
 from motor.revision import analizar_completo
@@ -158,7 +158,7 @@ def razones(revision):
                   else "Hay indicios de que el sitio intenta hacerse pasar por una marca conocida."),
         "formulario_externo": "Un formulario envía información sensible a otro sitio sin relación conocida.",
         "http_sensible": "Los datos que pide la página podrían viajar sin protección.",
-        "registro_reciente": "La dirección del sitio se registró hace menos de un mes.",
+        "registro_reciente": "CUIDADO: La dirección del sitio se registró hace menos de un mes, lo que puede indicar un intento de engaño.",
     }
     motivos = [textos.get(r["id"], r["motivo"]) for r in d["reglas"]]
     for observacion in revision.resultado.senales:
@@ -197,6 +197,10 @@ def pendientes(revision):
 
 
 class Ventana(QWidget):
+    cambio_listas = Signal()
+    renovando_listas = False
+    aviso_listas = ""
+
     def __init__(self, ajustes=None):
         super().__init__()
         self.setWindowTitle("QuimeraLink · Revisión de enlaces")
@@ -298,9 +302,11 @@ class Ventana(QWidget):
         recomendacion.addWidget(etiqueta("Qué hacer", "kicker"))
         self.consejo = etiqueta("", "subtitulo")
         recomendacion.addWidget(self.consejo)
-        caja.addWidget(accion)
+        self.titulo_motivos = etiqueta("Razones para tener cuidado", "kicker")
+        recomendacion.addWidget(self.titulo_motivos)
         self.motivos = etiqueta()
-        caja.addWidget(self.motivos)
+        recomendacion.addWidget(self.motivos)
+        caja.addWidget(accion)
         self.pendiente = etiqueta("", "muted")
         caja.addWidget(self.pendiente)
         self.foto = QLabel()
@@ -335,6 +341,19 @@ class Ventana(QWidget):
         self.foto.hide()
         self.nota_foto.hide()
 
+    def renovar_listas(self):
+        pendientes = [fuente for fuente, (vigente, _) in estado_listas().items() if not vigente]
+        if pendientes and not self.renovando_listas:
+            self.renovando_listas = True
+            self.aviso_listas = ""
+            self.cambio_listas.emit()
+            self._trabajo(lambda _: actualizar_listas(pendientes), self.listas_recibidas)
+
+    def listas_recibidas(self, resultados, error):
+        self.renovando_listas = False
+        self.aviso_listas = error or "\n".join(f"{r.fuente.nombre} · {r.error}" for r in resultados if r.error)
+        self.cambio_listas.emit()
+
     def configurar(self):
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Configuración")
@@ -347,11 +366,32 @@ class Ventana(QWidget):
         caja.addWidget(etiqueta("Hace una visita adicional para mostrar una imagen del enlace original. "
                                 "La imagen se mantiene en memoria.", "muted"))
         opcion.toggled.connect(lambda valor: self.ajustes.setValue("captura", valor))
+        caja.addWidget(etiqueta("Estado de las listas de reputación", "kicker"))
+        estado = etiqueta()
+        caja.addWidget(estado)
+        actualizar = QPushButton("Actualizar listas")
+        caja.addWidget(actualizar)
+        actualizar.clicked.connect(self.renovar_listas)
+
+        def refrescar():
+            estados = estado_listas()
+            lineas = [f"{f.nombre} · {mensaje}" for f, (_, mensaje) in estados.items()]
+            aviso = "Descargando listas…" if self.renovando_listas else self.aviso_listas
+            estado.setText("\n".join(lineas + ([aviso] if aviso else [])))
+            actualizar.setEnabled(not self.renovando_listas and any(not v for v, _ in estados.values()))
+
+        self.cambio_listas.connect(refrescar)
+        reloj = QTimer(dialogo)
+        reloj.timeout.connect(refrescar)
+        reloj.start(60000)
+        refrescar()
         listo = QPushButton("Listo")
         listo.clicked.connect(dialogo.accept)
         caja.addWidget(listo, 0, Qt.AlignmentFlag.AlignRight)
         dialogo.resize(410, 180)
         dialogo.exec()
+        self.cambio_listas.disconnect(refrescar)
+        dialogo.deleteLater()
 
     def revisar(self):
         if self.ocupado:
@@ -412,6 +452,7 @@ class Ventana(QWidget):
         if aviso := d["disponibilidad"]:
             motivos.append(aviso["mensaje"])
         self.motivos.setText("\n".join("•  " + t for t in motivos))
+        self.titulo_motivos.setVisible(bool(motivos))
         self.motivos.setVisible(bool(motivos))
         nota = pendientes(revision)
         self.pendiente.setText(nota)
@@ -481,6 +522,8 @@ class Ventana(QWidget):
         caja.addWidget(guardar, 0, Qt.AlignmentFlag.AlignRight)
         dialogo.resize(min(self.width(), 720), min(self.height(), 620))
         dialogo.exec()
+        self.cambio_listas.disconnect(refrescar)
+        dialogo.deleteLater()
 
     def guardar(self):
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar dictamen", "dictamen.json", "Informe JSON (*.json)")
@@ -498,4 +541,5 @@ def abrir():
     app.setFont(QFont("Inter" if "Inter" in QFontDatabase.families() else "Segoe UI", 10))
     ventana = Ventana()
     ventana.show()
+    QTimer.singleShot(0, ventana.renovar_listas)
     app.exec()

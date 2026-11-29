@@ -23,6 +23,11 @@ from motor.dominios import DATOS
         ("google.bi", "Google"),
         ("google.com.tr", "Google"),
         ("atlassian.net", "Atlassian"),
+        ("www.eldorado.gg", "Eldorado"),
+        ("www.xbox.com", "Xbox"),
+        ("bancol.co", "Bancolombia"),
+        ("account.apple.com", "Apple"),
+        ("store.steampowered.com", "Steam"),
     ],
 )
 def test_referencia_oficial_ausente(direccion, marca):
@@ -50,6 +55,15 @@ def test_referencia_oficial_ausente(direccion, marca):
         ("p\u0430yp\u0430l.example", "PayPal"),
         ("mov1star.pagos.example", "Movistar"),
         ("falabella-ofertas.example", "Falabella"),
+        ("bancol-pago.example", "Bancolombia"),
+        ("banco-agrario-de-colombai.example", "Banco Agrario"),
+        ("registraduria-nacionall.example", "Registraduría Nacional"),
+        ("sisbeen.example", "Sisbén"),
+        ("superintendencia-de-industriay-comerico.example", "Superintendencia de Industria y Comercio"),
+        ("colvaness.example", "Envía"),
+        ("emcalli.example", "EMCALI"),
+        ("apple-accuont.example", "Apple"),
+        ("steam-powreed.example", "Steam"),
     ],
 )
 def test_suplantacion_observada(direccion, marca):
@@ -62,12 +76,33 @@ def test_suplantacion_observada(direccion, marca):
     assert not resultado.coincidencias
 
 
+@pytest.mark.parametrize(("host", "marca"), [
+    ("eldoraddo.example", "Eldorado"),
+    ("eldoradq.example", "Eldorado"),
+    ("xboox.example", "Xbox"),
+    ("xboz.example", "Xbox"),
+])
+def test_ediciones_en_marcas_del_catalogo(host, marca):
+    resultado = analizar_marca(host)
+    assert (resultado.estado, resultado.marca, resultado.puntos_sugeridos) == ("observado", marca, 35)
+    assert resultado.solo_similitud
+
+
 @pytest.mark.parametrize(
     "direccion",
     [
         "visa.example",
         "claro.foro.example",
         "visa-colombia.example",
+        "tybz.example",
+        "xaoz.example",
+        "bancol.example",
+        "bancoagrario.example",
+        "registraduria.example",
+        "sic.example",
+        "envia.example",
+        "apple.example",
+        "steam.example",
         "portal.example/paypal?empresa=nequi",
         "nequi.okta.com",
         "mail.ru", "mobile.de",

@@ -9,6 +9,9 @@
         "bancolombia",
         "grupobancolombia"
       ],
+      "contextuales": [
+        "bancol"
+      ],
       "dominios": {
         "bancolombia.com": "https://www.bancolombia.com/centro-de-ayuda/preguntas-frecuentes/identificar-sitio-web-nueva-imagen",
         "bancolombia.com.co": "https://www.bancolombia.com/centro-de-ayuda/preguntas-frecuentes/identificar-sitio-web-nueva-imagen"
@@ -103,6 +106,9 @@
       "nombre": "Banco Agrario",
       "categoria": "finanzas",
       "region": "CO",
+      "distintivos": [
+        "bancoagrariodecolombia"
+      ],
       "contextuales": [
         "bancoagrario"
       ],
@@ -860,9 +866,11 @@
       "nombre": "Registraduría Nacional",
       "categoria": "tramites",
       "region": "CO",
-      "contextuales": [
-        "registraduria",
+      "distintivos": [
         "registradurianacional"
+      ],
+      "contextuales": [
+        "registraduria"
       ],
       "dominios": {
         "registraduria.gov.co": "https://www.registraduria.gov.co/"
@@ -936,7 +944,7 @@
       "nombre": "Sisbén",
       "categoria": "tramites",
       "region": "CO",
-      "contextuales": [
+      "distintivos": [
         "sisben"
       ],
       "dominios": {
@@ -1055,9 +1063,11 @@
       "nombre": "Superintendencia de Industria y Comercio",
       "categoria": "tramites",
       "region": "CO",
-      "contextuales": [
-        "sic",
+      "distintivos": [
         "superintendenciadeindustriaycomercio"
+      ],
+      "contextuales": [
+        "sic"
       ],
       "dominios": {
         "sic.gov.co": "https://sedeelectronica.sic.gov.co/"
@@ -1390,9 +1400,11 @@
       "nombre": "Envía",
       "categoria": "envios",
       "region": "CO",
-      "contextuales": [
-        "envia",
+      "distintivos": [
         "colvanes"
+      ],
+      "contextuales": [
+        "envia"
       ],
       "dominios": {
         "envia.co": "https://envia.co/"
@@ -1623,7 +1635,7 @@
       "nombre": "EMCALI",
       "categoria": "telecomunicaciones",
       "region": "CO",
-      "contextuales": [
+      "distintivos": [
         "emcali"
       ],
       "dominios": {
@@ -2023,7 +2035,8 @@
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
       "distintivos": [
-        "appleid"
+        "appleid",
+        "appleaccount"
       ],
       "contextuales": [
         "apple",
@@ -2421,9 +2434,11 @@
       "nombre": "Steam",
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
-      "contextuales": [
-        "steam",
+      "distintivos": [
         "steampowered"
+      ],
+      "contextuales": [
+        "steam"
       ],
       "dominios": {
         "steampowered.com": "https://store.steampowered.com/"
@@ -2433,7 +2448,7 @@
       "nombre": "Eldorado",
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
-      "contextuales": [
+      "distintivos": [
         "eldorado"
       ],
       "dominios": {
@@ -2461,6 +2476,7 @@
       "distintivos": [
         "xbox"
       ],
+      "similitud_alias_cortos": true,
       "dominios": {
         "xbox.com": "https://www.xbox.com/"
       }

@@ -2,9 +2,9 @@
 
 Analiza enlaces sospechosos en Windows y consulta las señales que explican su nivel de riesgo. QuimeraLink reúne en un informe lo que encontró en la dirección, el dominio y la página.
 
-**[⬇ Descargar QuimeraLink.exe para Windows (v1.5)](https://github.com/deiber711/QuimeraLink/releases/download/v1.5/QuimeraLink.exe)**
+**[⬇ Descargar QuimeraLink.exe para Windows (v1.6)](https://github.com/deiber711/QuimeraLink/releases/download/v1.6/QuimeraLink.exe)**
 
-[Ver notas de la versión v1.5](https://github.com/deiber711/QuimeraLink/releases/tag/v1.5)
+[Ver notas de la versión v1.6](https://github.com/deiber711/QuimeraLink/releases/tag/v1.6)
 
 ## Primer análisis
 

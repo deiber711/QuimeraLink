@@ -132,6 +132,30 @@ def _sin_lista(fuente, ahora):
     return EvidenciaReputacion(fuente, "desconocido", ahora, explicacion="No hay copia local. Actualiza las listas.")
 
 
+def estado_listas():
+    """Devuelve por fuente su vigencia y la fecha de la última descarga local."""
+    ruta = _base_local()
+    filas = {}
+    if ruta.is_file():
+        try:
+            with closing(sqlite3.connect(ruta.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                filas = {nombre: (fecha, descarga) for nombre, fecha, descarga in
+                         db.execute("SELECT fuente, fecha_lista, descarga FROM listas")}
+        except sqlite3.Error:
+            pass
+    estados = {}
+    for fuente in FUENTES:
+        try:
+            fecha, descarga = filas[fuente.nombre]
+            vigente = timedelta(0) <= _ahora() - _fecha_iso(fecha) <= VIGENCIA
+            ultima = _fecha_iso(descarga).astimezone().strftime("%d/%m/%Y %H:%M")
+            mensaje = "Al día" if vigente else "Actualización necesaria"
+            estados[fuente] = vigente, f"{mensaje} · Última descarga {ultima}"
+        except (KeyError, ValueError, TypeError):
+            estados[fuente] = False, "Pendiente de descarga"
+    return estados
+
+
 def analizar_reputacion(url: ResultadoURL | str) -> ResultadoReputacion:
     return consultar_copia(url, _base_local(), _ahora())
 
