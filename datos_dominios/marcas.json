@@ -1,5 +1,5 @@
 {
-  "fecha_revision": "2026-11-29",
+  "fecha_revision": "2026-11-30",
   "marcas": [
     {
       "nombre": "Bancolombia",
@@ -21,6 +21,47 @@
       },
       "autenticacion": {
         "sucursalvirtualpersonas.bancolombia.com.co": "https://www.bancolombia.com/wcm/connect/www.bancolombia.com-26918/15323d05-ebac-45a3-88b1-6e7aff9406b8/Reglamento%2BSVP%2Bv2%2Bsept%2B2015.pdf?CVID=nVP-ZSs&MOD=AJPERES"
+      }
+    },
+    {
+      "nombre": "SURA",
+      "categoria": "finanzas",
+      "region": "CO",
+      "distintivos": [
+        "gruposura",
+        "segurossura",
+        "epssura",
+        "arlsura",
+        "suramericana",
+        "suraassetmanagement",
+        "fundacionsura"
+      ],
+      "contextuales": [
+        "sura"
+      ],
+      "dominios": {
+        "sura.co": "https://www.sura.co/",
+        "sura.com": "https://www.sura.com/",
+        "sura.com.co": "https://www.sura.co/legal/politica-uso-y-seguridad",
+        "gruposura.com": "https://www.gruposura.com/",
+        "segurossura.com": "https://www.sura.com/",
+        "segurossura.com.co": "https://www.sura.co/politica-de-uso-y-seguridad",
+        "epssura.com": "https://www.epssura.com/",
+        "arlsura.com": "https://www.sura.co/arl/preguntas-frecuentes-arl",
+        "suramericana.com": "https://suramericana.com/",
+        "suramericana.com.co": "https://www.sura.co/seguros/empresas-sura",
+        "sura-am.com": "https://www.sura-am.com/es",
+        "fundacionsura.com": "https://www.sura.com/",
+        "segurossura.com.br": "https://suramericana.com/",
+        "segurossura.cl": "https://suramericana.com/",
+        "segurossura.com.mx": "https://suramericana.com/",
+        "segurossura.com.pa": "https://suramericana.com/",
+        "segurossura.com.do": "https://suramericana.com/",
+        "segurossura.com.uy": "https://suramericana.com/",
+        "sura.cl": "https://www.sura.com/",
+        "suramexico.com": "https://www.sura.com/",
+        "sura.pe": "https://www.sura.com/",
+        "sura.com.uy": "https://www.sura.com/"
       }
     },
     {
@@ -1835,6 +1876,7 @@
       ],
       "dominios": {
         "google.com": "https://www.google.com/",
+        "google-analytics.com": "https://support.google.com/tagassistant/answer/3059154",
         "google.com.tr": "https://www.google.com/supported_domains",
         "google.bi": "https://www.google.com/supported_domains",
         "google.cn": "https://www.google.com/supported_domains",
@@ -2044,6 +2086,7 @@
       ],
       "dominios": {
         "apple.com": "https://www.apple.com/",
+        "apple-dns.net": "https://support.apple.com/es-co/101555",
         "icloud.com": "https://support.apple.com/guide/icloud/sign-in-and-use-icloudcom-mm281e3e7d/1.0/icloud/1.0"
       },
       "autenticacion": {
@@ -2402,6 +2445,25 @@
       }
     },
     {
+      "nombre": "Reddit",
+      "categoria": "cuentas_y_autenticacion",
+      "region": "Global",
+      "distintivos": [
+        "reddit"
+      ],
+      "dominios": {
+        "reddit.com": "https://www.reddit.com/",
+        "redd.it": "https://redd.it/",
+        "redditinc.com": "https://redditinc.com/",
+        "reddithelp.com": "https://redditinc.com/",
+        "redditstatus.com": "https://www.redditstatus.com/",
+        "redditforcommunity.com": "https://redditforcommunity.com/",
+        "redditmail.com": "https://support.reddithelp.com/hc/en-us/articles/360045734831-How-do-I-know-if-a-message-from-Reddit-is-official",
+        "redditmedia.com": "https://developers.reddit.com/apps/ranker-app",
+        "redditstatic.com": "https://www.redditstatic.com/marketplace-assets/v1/materials/creators/2022-11-07/Avatar_Art_Style_Guide_For_Creators.pdf"
+      }
+    },
+    {
       "nombre": "Slack",
       "categoria": "cuentas_y_autenticacion",
       "region": "Global",
@@ -2641,7 +2703,8 @@
         "cloudflare"
       ],
       "dominios": {
-        "cloudflare.com": "https://www.cloudflare.com/"
+        "cloudflare.com": "https://www.cloudflare.com/",
+        "cloudflare-dns.com": "https://developers.cloudflare.com/1.1.1.1/infrastructure/network-operators/"
       }
     },
     {
@@ -2685,7 +2748,8 @@
         "youtube"
       ],
       "dominios": {
-        "youtube.com": "https://www.youtube.com/"
+        "youtube.com": "https://www.youtube.com/",
+        "youtube-nocookie.com": "https://support.google.com/youtube/answer/171780?expand=PrivacyEnhancedMode"
       }
     },
     {

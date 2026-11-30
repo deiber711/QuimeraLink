@@ -10,10 +10,14 @@ import pytest
 from motor.analisis import analizar
 from analyzers import reputation as rep
 from analyzers.rdap_dns import ResultadoDNS, ResultadoDominio, ResultadoRDAP
-from motor.informe import generar_informe
+from motor.dominios import DATOS, separar_dominio
+from motor.informe import NIVEL_OFICIAL, dictaminar, generar_informe, recoger_evidencia
 from motor.inspeccion import analizar_html, describir, inspeccionar
 from main import main
 from tests.test_inspeccion import html, redireccion, respuesta, simular
+
+
+MARCAS = json.loads((DATOS / "marcas.json").read_text(encoding="utf-8"))["marcas"]
 
 
 @pytest.fixture(autouse=True)
@@ -94,6 +98,96 @@ def test_disponibilidad_no_oculta_la_alerta_de_reputacion():
     assert generar_informe(replace(local, dns_sistema=dns), inspeccion)["disponibilidad"] is None
 
 
+@pytest.mark.parametrize(("host", "nivel"), [
+    ("www.tiktok.com", NIVEL_OFICIAL),
+    ("account.apple.com", NIVEL_OFICIAL),
+    ("cliente.okta.com", "Sin indicadores detectados"),
+    ("portal.example", "Sin indicadores detectados"),
+])
+def test_pagina_disponible_sin_indicios_distingue_las_referencias_oficiales(host, nivel):
+    cargar("alerta.test")
+    enlace = f"https://{host}/"
+    with simular(html(b"<title>Inicio</title>")):
+        inspeccion = inspeccionar(enlace)
+    informe = generar_informe(analizar(enlace), inspeccion)
+
+    assert informe["nivel"] == nivel and informe["puntos"] == 0
+    assert not informe["limitaciones"]
+    assert informe["recomendacion"].startswith("Puedes continuar." if nivel == NIVEL_OFICIAL else "Ten cuidado.")
+
+
+@pytest.mark.parametrize(("destino", "nivel"), [
+    ("https://www.tiktok.com/", NIVEL_OFICIAL),
+    ("https://portal.example/", "Precaución"),
+])
+def test_referencia_oficial_considera_el_destino_de_la_redireccion(destino, nivel):
+    enlace = "https://tiktok.com/"
+    with simular(redireccion(destino), html(b"<title>Inicio</title>")):
+        inspeccion = inspeccionar(enlace)
+    assert generar_informe(analizar(enlace), inspeccion)["nivel"] == nivel
+
+
+def test_referencia_oficial_requiere_una_pagina_disponible():
+    enlace = "https://www.tiktok.com/"
+    resultado = analizar(enlace)
+    assert generar_informe(resultado)["nivel"] == "Inconcluso"
+    for fallo in (respuesta(404), TimeoutError()):
+        with simular(fallo):
+            inspeccion = inspeccionar(enlace)
+        informe = generar_informe(resultado, inspeccion)
+        assert informe["nivel"] == "Inconcluso" and informe["disponibilidad"]
+
+
+def test_referencia_oficial_no_oculta_una_alerta_de_reputacion():
+    enlace = "https://www.tiktok.com/"
+    cargar("www.tiktok.com")
+    with simular(html(b"<title>Inicio</title>")):
+        inspeccion = inspeccionar(enlace)
+    informe = generar_informe(analizar(enlace), inspeccion)
+    assert informe["nivel"] == "Alto riesgo" and informe["puntos"] == 70
+
+
+def test_google_share_sin_redireccion_externa_mantiene_la_precaucion():
+    cargar("alerta.test")
+    enlace = "https://share.google/token-privado"
+    with simular(redireccion("https://www.google.com/share.google?q=token-privado"),
+                 html(b"<title>Abrir en la app</title>")):
+        inspeccion = inspeccionar(enlace)
+    informe = generar_informe(analizar(enlace), inspeccion)
+
+    assert informe["nivel"] == "Precaución" and informe["puntos"] == 3
+    assert informe["cobertura"] == "parcial"
+    assert informe["acortador"] == {"dominio_alcanzado": None}
+    assert "Pide el enlace completo" in informe["recomendacion"]
+    assert "token-privado" not in json.dumps(informe)
+
+
+def test_google_share_conserva_la_alerta_del_destino_alcanzado():
+    cargar("alerta.test")
+    enlace = "https://www.google.com/share.google?q=token-privado"
+    with simular(redireccion("https://alerta.test/ruta-privada?dato=privado"), html(b"<title>Inicio</title>")):
+        inspeccion = inspeccionar(enlace)
+    informe = generar_informe(analizar(enlace), inspeccion)
+
+    assert informe["nivel"] == "Alto riesgo" and informe["puntos"] == 73
+    assert informe["acortador"] == {"dominio_alcanzado": "alerta.test"}
+    assert not any("privado" in texto for texto in (json.dumps(informe), describir(inspeccion)))
+
+
+def test_google_share_no_da_por_visitado_un_destino_anunciado():
+    cargar("alerta.test")
+    enlace = "https://www.google.com/share.google?q=token"
+    pagina = b'<meta http-equiv="refresh" content="0;url=https://alerta.test/">'
+    with simular(html(pagina)) as solicitudes:
+        inspeccion = inspeccionar(enlace)
+    informe = generar_informe(analizar(enlace), inspeccion)
+
+    solicitudes.assert_called_once()
+    assert informe["nivel"] == "Alto riesgo"
+    assert informe["acortador"] == {"dominio_alcanzado": None}
+    assert informe["html"]["origen_meta_refresh"] == "https://alerta.test"
+
+
 def test_redireccion_repeticion_de_senales_y_limite():
     cargar("nequi-premios.example")
     formulario = b'<form action="http://otro.test/"><input type=password></form>'
@@ -113,6 +207,146 @@ def test_no_asocia_credenciales_de_otro_sitio_a_la_marca_inicial():
         inspeccion = inspeccionar("https://nequi-premios.example")
     informe = generar_informe(analizar("nequi-premios.example"), inspeccion)
     assert [r["id"] for r in informe["reglas"]] == ["marca"]
+
+
+@pytest.mark.parametrize(("url", "puntos"), [
+    ("https://apple-support.click/privado.PHP/", 40),
+    ("https://steam-login.xyz/privado%2ephp", 40),
+    ("https://apple-support.click/", 35),
+    ("https://apple-support.com/privado.php", 35),
+    ("https://apple-support.click/?next=privado.php", 35),
+    ("https://apple-support.click/privado.php.png", 35),
+    ("https://apple-supportt.okta.com/privado.php", 35),
+    ("https://account.apple.com/privado.php", 0),
+    ("https://noticias-apple.click/privado.php", 0),
+    ("https://tienda.click/privado.php", 0),
+])
+def test_refuerzo_lexico_requiere_marca_sufijo_y_ruta(url, puntos):
+    evidencia = recoger_evidencia(analizar(url))
+    decision = dictaminar(evidencia)
+    assert decision["puntos"] == puntos
+    assert dictaminar(evidencia, omitir="marca")["puntos"] == 0
+    assert "privado" not in json.dumps(decision)
+
+
+def test_reconoce_applerecoverylogin_sin_reputacion_ni_registro():
+    resultado = analizar("https://applerecoverylogin.click/isignesp.php")
+    informe = generar_informe(resultado)
+    assert resultado.analisis_marca.marca == "Apple"
+    assert [r["id"] for r in informe["reglas"]] == ["marca", "marca_sufijo_ruta"]
+    assert (informe["puntos"], informe["nivel"]) == (40, "Sospechosa")
+
+
+@pytest.mark.parametrize(("url", "marca", "fragmento"), [
+    ("https://nubankemprestimo.vercel.app/", "Nu", "nubankemprestimo"),
+    ("https://tremu.dire5783102.pro/", "Temu", "tremu"),
+    ("https://tremu.tercero.example/", "Temu", "tremu"),
+])
+def test_indicio_lexico_independiente_de_reputacion_registro_y_html(url, marca, fragmento):
+    resultado = analizar(url)
+    assert resultado.analisis_marca.marca == marca
+    assert fragmento in resultado.analisis_marca.explicacion
+    informe = generar_informe(resultado)
+    assert [regla["id"] for regla in informe["reglas"]] == ["marca"]
+    assert (informe["nivel"], informe["puntos"]) == ("Precaución", 35)
+
+
+def test_texto_libre_en_alojamientos_con_los_alias_del_catalogo():
+    for ficha in MARCAS:
+        alias = max(ficha.get("distintivos") or ficha["contextuales"], key=len)
+        if len(alias) >= 4:
+            for etiqueta in (f"{alias}mirador", f"mirador{alias}central"):
+                resultado = analizar(f"https://{etiqueta}.pages.dev/")
+                assert resultado.analisis_marca.marca == ficha["nombre"], etiqueta
+                assert resultado.analisis_marca.puntos_sugeridos == 35, etiqueta
+
+
+@pytest.mark.parametrize("ficha", MARCAS, ids=lambda ficha: ficha["nombre"])
+def test_recuperacion_concatenada_para_todo_el_catalogo(ficha):
+    alias = (ficha.get("distintivos") or ficha["contextuales"])[0]
+    resultado = analizar(f"https://{alias}recoverylogin.example/")
+    assert resultado.analisis_marca.marca == ficha["nombre"]
+    assert resultado.analisis_marca.puntos_sugeridos == 35
+    assert not resultado.analisis_marca.solo_similitud
+
+
+@pytest.mark.parametrize("ficha", MARCAS, ids=lambda ficha: ficha["nombre"])
+def test_refuerzo_lexico_usa_los_sufijos_de_cada_marca(ficha):
+    alias = (ficha.get("distintivos") or ficha["contextuales"])[0]
+    referencia = next(dominio for campo in ("dominios", "hosts", "autenticacion")
+                      for dominio in ficha.get(campo, ()))
+    sufijo_oficial = separar_dominio(referencia).sufijo
+
+    for sufijo in ("example", "test"):
+        resultado = analizar(f"https://{alias}-verificacion.{sufijo}/entrada.php")
+        assert resultado.analisis_marca.marca == ficha["nombre"]
+        informe = generar_informe(resultado)
+        refuerzo = next(r for r in informe["reglas"] if r["id"] == "marca_sufijo_ruta")
+        assert ficha["nombre"] in refuerzo["motivo"] and f".{sufijo}," in refuerzo["motivo"]
+        assert (informe["puntos"], informe["nivel"]) == (40, "Sospechosa")
+
+    resultado = analizar(f"https://{alias}-verificacion.{sufijo_oficial}/entrada.php")
+    informe = generar_informe(resultado)
+    assert [r["id"] for r in informe["reglas"]] == ["marca"]
+    assert informe["puntos"] == 35
+
+    informe = generar_informe(analizar(f"https://{referencia}/entrada.php"))
+    assert informe["puntos"] == 0
+
+
+@pytest.mark.parametrize("ficha", MARCAS, ids=lambda ficha: ficha["nombre"])
+def test_identidad_oficial_sin_formulario_se_contrasta_para_cada_marca(ficha):
+    alias = (ficha.get("distintivos") or ficha["contextuales"])[0]
+    titulo = f"<title>Sitio web oficial de {alias}</title>"
+    url = "https://portal-con-texto-arbitrario.example/"
+    with simular(html(titulo.encode())):
+        inspeccion = inspeccionar(url)
+    assert not inspeccion.formularios
+    informe = generar_informe(analizar(url), inspeccion)
+    assert [r["id"] for r in informe["reglas"]] == ["marca", "marca_identidad"]
+    assert ficha["nombre"] in informe["reglas"][1]["motivo"]
+    assert (informe["puntos"], informe["nivel"]) == (50, "Sospechosa")
+
+
+@pytest.mark.parametrize(("url", "titulo"), [
+    ("https://telegram.org", "Telegram官方網站"),
+    ("https://portal.example", "Opiniones sobre el sitio oficial de Telegram"),
+    ("https://portal.example", "如何进入Telegram官方网站"),
+    ("https://portal.example", "Telegram"),
+])
+def test_mencion_o_sitio_oficial_documentado_no_activa_identidad_ajena(url, titulo):
+    with simular(html(f"<title>{titulo}</title>".encode())):
+        inspeccion = inspeccionar(url)
+    informe = generar_informe(analizar(url), inspeccion)
+    assert not informe["reglas"]
+
+
+@pytest.mark.parametrize("titulo_inicial", ["Inicio", "PayPal - Official Website"])
+def test_identidad_oficial_en_html_inicial_y_renderizado_suma_una_vez(monkeypatch, titulo_inicial):
+    url = "https://portal.example/"
+    inicial = f"<title>{titulo_inicial}</title><script></script>"
+    final = "<title>PayPal - Official Website</title>"
+    monkeypatch.setattr("motor.inspeccion.renderizar", lambda *_: (final, url, None))
+    with simular(html(inicial.encode())):
+        inspeccion = inspeccionar(url, javascript=True)
+    assert inspeccion.javascript.afirmaciones_marca
+    if titulo_inicial != "Inicio":
+        assert inspeccion.afirmaciones_marca == inspeccion.javascript.afirmaciones_marca
+    informe = generar_informe(analizar(url), inspeccion)
+    assert informe["puntos"] == 50
+
+
+@pytest.mark.parametrize(("inicial", "destino", "puntos"), [
+    ("https://inicio.test", "https://steam-login.xyz/privado.php", 40),
+    ("https://steam-login.xyz", "https://inicio.test/privado.php", 35),
+    ("https://steam-login.xyz/privado.php", "https://steam-login.xyz/otro.php", 40),
+])
+def test_refuerzo_lexico_en_redirecciones_se_cuenta_una_vez(inicial, destino, puntos):
+    with simular(redireccion(destino), html(b"<title>En servicio</title>")):
+        inspeccion = inspeccionar(inicial)
+    informe = generar_informe(analizar(inicial), inspeccion)
+    assert informe["puntos"] == puntos
+    assert "privado" not in json.dumps(informe)
 
 
 @pytest.mark.parametrize("edad,plataforma,puntos", [(29, False, 10), (30, False, 0), (2, True, 0)])
@@ -137,7 +371,7 @@ def test_redireccion_de_acceso_documentada_no_sube_el_nivel():
     with simular(redireccion("https://secure.login.gov"), html(b"<form><input type=password></form>")):
         inspeccion = inspeccionar("https://www.ssa.gov")
     informe = generar_informe(analizar("www.ssa.gov"), inspeccion)
-    assert informe["nivel"] == "Sin indicadores detectados"
+    assert informe["nivel"] == NIVEL_OFICIAL
     assert "secure.login.gov" in describir(inspeccion)
 
 
@@ -199,7 +433,7 @@ def test_codigo_legitimo_y_campos_inertes():
         inspeccion = inspeccionar("https://www.nequi.com.co")
     assert [f.codigo_un_solo_uso for f in inspeccion.formularios] == [True, False]
     informe = generar_informe(analizar("www.nequi.com.co"), inspeccion)
-    assert informe["nivel"] == "Sin indicadores detectados"
+    assert informe["nivel"] == NIVEL_OFICIAL
 
 
 @pytest.mark.parametrize("contenido,esperado", [
@@ -255,12 +489,12 @@ def test_refresh_y_codigo_desde_la_consola(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["main.py", "https://ejemplo.test", "--inspeccionar", "--json"])
     pagina = b'''<form><input aria-label="verification code"></form>
         <meta http-equiv=refresh content="2;url=http://otro.test/privada">'''
-    with simular(html(pagina)) as pedir:
+    with simular(html(pagina), html(b'<form><input aria-label="verification code"></form>')) as pedir:
         assert main() == 0
-    pedir.assert_called_once()
+    assert pedir.call_count == 2
     salida = capsys.readouterr().out
     informe = json.loads(salida)
-    assert informe["puntos"] == 8 and informe["nivel"] == "Precaución"
+    assert informe["puntos"] == 10 and informe["nivel"] == "Precaución"
     assert informe["html"]["formularios_con_codigo_un_solo_uso"] == 1
     assert any("de HTTPS a HTTP" in s for s in informe["observaciones"])
     assert "privada" not in salida
@@ -280,3 +514,17 @@ def test_certificado_rechazado_aporta_riesgo_y_conserva_cobertura_parcial():
     informe = generar_informe(analizar("portal.test"), inspeccion)
     assert [r["id"] for r in informe["reglas"]] == ["tls_rechazado"]
     assert informe["puntos"] == 10 and informe["cobertura"] == "parcial"
+
+def test_recorrido_mixto_analiza_pagina_final():
+    cargar("alerta.test")
+    enlace = "https://inicio.test/entrada"
+    meta = b'<title>Intermedio</title><meta http-equiv="refresh" content="0;url=https://alerta.test/privado">'
+    with simular(redireccion("/paso"), html(meta), html(b"<title>Final</title>")):
+        inspeccion = inspeccionar(enlace, seguir_meta=True)
+    informe = generar_informe(analizar(enlace), inspeccion)
+    assert inspeccion.titulo == "Final"
+    assert [p.estado for p in inspeccion.pasos] == [302, 200, 200]
+    assert informe["origen_final"] == "https://alerta.test"
+    assert "/privado" in describir(inspeccion, urls_completas=True)
+    assert "/privado" not in json.dumps(informe)
+    assert informe["nivel"] == "Alto riesgo"

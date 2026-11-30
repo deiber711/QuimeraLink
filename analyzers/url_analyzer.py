@@ -33,6 +33,7 @@ class ResultadoURL:
     url_captura: str | None
     clave_reputacion: str | None = field(default=None, repr=False, compare=False)
     indicadores: tuple[str, ...] = ()
+    ruta_php: bool = False
 
 
 MENSAJES_URL = {
@@ -50,8 +51,9 @@ MENSAJES_URL = {
 ESQUEMA = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE | re.ASCII)
 AUTORIDAD_IPV6 = re.compile(r"\[[0-9a-fA-F:.]+\](?::[0-9]*)?")
 RUTA_HOST = re.compile(r"^/(https?://|/)?([a-z0-9.-]+)(?=[:/]|$)", re.IGNORECASE | re.ASCII)
+RUTA_PHP = re.compile(r"/[^/]+\.php(?:/|$)", re.IGNORECASE | re.ASCII)
 SUFIJOS_COMUNES = {"com", "edu", "gov", "net", "org"}
-ACORTADORES_CONOCIDOS = frozenset({"bit.ly", "t.co", "tinyurl.com"})
+ACORTADORES_CONOCIDOS = frozenset({"bit.ly", "t.co", "tinyurl.com", "share.google", "search.app"})
 
 
 def _ip_literal(host):
@@ -133,7 +135,9 @@ def analizar_url(texto: str, *, acortadores_conocidos: Collection[str] = ACORTAD
     registrable = dominio.registrable
     nombre_unicode = ".".join(etiquetas) if any(not e.isascii() for e in etiquetas) else None
     tiene_credenciales = partes.username is not None
-    es_acortador = host in acortadores_conocidos or registrable in acortadores_conocidos
+    es_share_google = ("share.google" in acortadores_conocidos and host in ("google.com", "www.google.com")
+                       and (unquote(partes.path).casefold() + "/").startswith("/share.google/"))
+    es_acortador = es_share_google or host in acortadores_conocidos or registrable in acortadores_conocidos
     senales = []
     if partes.scheme == "http":
         senales.append("http")
@@ -178,4 +182,5 @@ def analizar_url(texto: str, *, acortadores_conocidos: Collection[str] = ACORTAD
         senales=tuple(MENSAJES_URL[i] for i in senales), indicadores=tuple(senales),
         url_captura=url if capturable else None,
         clave_reputacion=clave_reputacion,
+        ruta_php=bool(RUTA_PHP.search(unquote(partes.path))),
     )

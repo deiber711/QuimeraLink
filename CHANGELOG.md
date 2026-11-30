@@ -1,5 +1,12 @@
 # Historial de cambios
 
+## v1.7
+
+- La inspección sigue redirecciones HTTP y `meta refresh`, muestra el dominio alcanzado al abrir un enlace acortado y consulta DNS/RDAP para el destino final cuando está disponible.
+- Se amplían el catálogo de marcas y las reglas que detectan indicios de suplantación en dominios, subdominios y el contenido de la página.
+- El escritorio y la consola muestran más detalles del recorrido. La exportación JSON conserva los orígenes y omite las rutas y los parámetros.
+- El dictamen distingue los enlaces del catálogo sin señales de peligro de los casos en que falta información para verificar el destino.
+
 ## v1.5
 
 - La revisión de formularios compara el HTML inicial con el documento después de cargar JavaScript. Reconoce contraseñas, claves dinámicas y datos financieros.

@@ -2,16 +2,16 @@
 
 Analiza enlaces sospechosos en Windows y consulta las señales que explican su nivel de riesgo. QuimeraLink reúne en un informe lo que encontró en la dirección, el dominio y la página.
 
-**[⬇ Descargar QuimeraLink.exe para Windows (v1.6)](https://github.com/deiber711/QuimeraLink/releases/download/v1.6/QuimeraLink.exe)**
+**[⬇ Descargar QuimeraLink.exe para Windows (v1.7)](https://github.com/deiber711/QuimeraLink/releases/download/v1.7/QuimeraLink.exe)**
 
-[Ver notas de la versión v1.6](https://github.com/deiber711/QuimeraLink/releases/tag/v1.6)
+[Ver notas de la versión v1.7](https://github.com/deiber711/QuimeraLink/releases/tag/v1.7)
 
 ## Primer análisis
 
 1. Descarga y abre `QuimeraLink.exe`. El ejecutable incluye Python y Chromium.
 2. Pega el enlace en la aplicación y pulsa **Analizar enlace**.
 3. Revisa el nivel de riesgo, los motivos y las comprobaciones que quedaron pendientes.
-4. Abre **Ver informe detallado** para consultar las evidencias o guardar el dictamen como JSON.
+4. Abre **Ver informe detallado** para ver las URL y los estados HTTP del recorrido. El detector sigue hasta cinco saltos HTTP o meta refresh y analiza la página alcanzada. El JSON conserva los orígenes de los saltos y omite rutas y consultas.
 
 La captura de la página es opcional y se activa desde **Configuración → Incluir una captura de la página**.
 
@@ -27,8 +27,8 @@ La captura de la página es opcional y se activa desde **Configuración → Incl
 
 ## Cómo leer el resultado
 
-- El porcentaje muestra el **índice de riesgo observado**, calculado sobre 100 puntos. Su valor resume las señales detectadas. La probabilidad real de phishing aún requiere calibración con casos etiquetados. Cuando faltan comprobaciones y el puntaje es cero, el indicador muestra **sin estimar**. **Sospechosa** empieza en 40 puntos y **Alto riesgo** en 70.
-- Revisa también la cobertura. Una comprobación incompleta puede dejar el resultado **Inconcluso**. Cero puntos o ninguna coincidencia en las listas dejan la legitimidad del enlace por confirmar.
+- El porcentaje muestra el **índice de riesgo observado**, calculado sobre 100 puntos. Su valor resume las señales detectadas. La probabilidad real de phishing aún requiere calibración con casos etiquetados. **Sospechosa** empieza en 40 puntos y **Alto riesgo** en 70.
+- Una página disponible del catálogo puede mostrar **Enlace oficial sin señales de peligro** y cero puntos aunque queden comprobaciones pendientes. En una página disponible fuera del catálogo, **Qué hacer** advierte que falta información para verificar si el enlace es engañoso cuando no se detectan indicios.
 
 ## Privacidad y alcance
 

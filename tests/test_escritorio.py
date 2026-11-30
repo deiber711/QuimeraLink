@@ -8,9 +8,10 @@ from PySide6.QtWidgets import QCheckBox, QTextEdit
 
 from motor import revision
 from analyzers import reputation
+from analyzers.rdap_dns import ResultadoDNS, ResultadoDominio, ResultadoRDAP
 from interfaz.escritorio import QApplication, Ventana
 from motor.informe import generar_informe
-from tests.test_inspeccion import html, simular
+from tests.test_inspeccion import html, redireccion, simular
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
         dialogo.accept()
     QTimer.singleShot(0, leer_detalle)
     ventana.detalle.click()
-    assert "PhishTank" in contenido[0] and "privado" not in contenido[0]
+    assert "PhishTank" in contenido[0] and "token=privado" in contenido[0]
     ruta = tmp_path / "dictamen.json"
     monkeypatch.setattr("interfaz.escritorio.QFileDialog.getSaveFileName", lambda *_: (str(ruta), ""))
     ventana.guardar()
@@ -80,14 +81,77 @@ def test_entrada_invalida_y_visita_bloqueada(ventana):
     assert "15 %" in ventana.puntos.accessibleName()
 
 
+@pytest.mark.parametrize(("host", "titulo", "consejo", "estimable"), [
+    ("www.tiktok.com", "Enlace oficial sin señales de peligro", "dirección oficial de TikTok", True),
+    ("portal.example", "Falta información para decidir", "Ten cuidado. No hay información suficiente", False),
+])
+def test_pagina_disponible_con_javascript_pendiente(ventana, monkeypatch, host, titulo, consejo, estimable):
+    dns = ResultadoDNS(host, "resuelve", "")
+    rdap = ResultadoRDAP(host, "observado", antiguedad_dias=1000)
+    monkeypatch.setattr("motor.analisis.analizar_dns_sistema", lambda _: dns)
+    monkeypatch.setattr(revision, "analizar_dns_rdap", lambda _: ResultadoDominio(reputation._ahora(), dns, rdap))
+    monkeypatch.setattr("motor.inspeccion.renderizar", lambda *_: (None, None, "JavaScript incompleto."))
+    with simular(html(b"<title>Inicio</title><script></script>")):
+        analizar(ventana, f"https://{host}/")
+
+    assert ventana.nivel.text() == titulo
+    assert consejo in ventana.consejo.text()
+    assert ventana.puntos.valor == 0 and ventana.puntos.estimable == estimable
+    assert "formularios con JavaScript" in ventana.pendiente.text()
+
+
+def test_google_share_muestra_el_dominio_alcanzado_en_el_resultado(ventana, monkeypatch):
+    host = "www.google.com"
+    dns = ResultadoDNS(host, "resuelve", "")
+    rdap = ResultadoRDAP(host, "observado", antiguedad_dias=1000)
+    monkeypatch.setattr("motor.analisis.analizar_dns_sistema", lambda _: dns)
+    monkeypatch.setattr(revision, "analizar_dns_rdap", lambda _: ResultadoDominio(reputation._ahora(), dns, rdap))
+    with simular(redireccion("https://portal.example/"), html(b"<title>Inicio</title>")):
+        analizar(ventana, f"https://{host}/share.google?q=token")
+
+    assert ventana.nivel.text() == "Usa este enlace con precaución"
+    assert ventana.host.text() == "www.google.com → portal.example"
+    assert "acortado" in ventana.motivos.text()
+
+
+def test_aviso_de_marca_con_errata_sin_listas(ventana):
+    enlace = "https://apple-supportt.click/isignesp.php/"
+    with simular(html(b"<form><input type=password></form>")):
+        analizar(ventana, enlace)
+    informe = ventana.revision.informe
+    assert [regla["id"] for regla in informe["reglas"]] == ["marca", "marca_sufijo_ruta"]
+    assert informe["nivel"] == "Sospechosa"
+    assert ventana.puntos.valor == 40
+    assert "Apple" in ventana.motivos.text()
+    assert "mal escrita" in ventana.motivos.text()
+    assert ".click" in ventana.motivos.text() and ".php" in ventana.motivos.text()
+
+
+def test_aviso_de_telegram_sin_listas_ni_javascript(ventana, monkeypatch):
+    enlace = "https://telegram-zhs.com/"
+    pagina = "<title>Telegram官方网站 - 快速 · 安全</title><script></script><a href='/descarga'>立即下载</a>"
+    dns = ResultadoDNS("telegram-zhs.com", "resuelve", "")
+    rdap = ResultadoRDAP("telegram-zhs.com", "desconocido")
+    monkeypatch.setattr("motor.analisis.analizar_dns_sistema", lambda _: dns)
+    monkeypatch.setattr(revision, "analizar_dns_rdap", lambda _: ResultadoDominio(reputation._ahora(), dns, rdap))
+    monkeypatch.setattr("motor.inspeccion.renderizar", lambda *_: (None, None, "Chromium no disponible."))
+    with simular(html(pagina.encode())):
+        analizar(ventana, enlace)
+    informe = ventana.revision.informe
+    assert [r["id"] for r in informe["reglas"]] == ["marca", "marca_identidad"]
+    assert ventana.revision.resultado.analisis_marca.puntos_sugeridos == 35
+    assert ventana.puntos.valor == 50
+    assert "Telegram" in ventana.motivos.text() and "oficial" in ventana.motivos.text()
+
+
 def test_codigo_en_html_visible_en_el_dictamen_de_escritorio(ventana):
     pagina = b'<form><input autocomplete="one-time-code"></form><meta http-equiv=refresh content="0;url=/fin">'
-    with simular(html(pagina)) as pedir:
+    with simular(html(pagina), html(b'<form><input autocomplete="one-time-code"></form>')) as pedir:
         analizar(ventana, "https://nequi-premios.example")
-    pedir.assert_called_once()
+    assert pedir.call_count == 2
     assert ventana.puntos.valor == 55
     assert "código de un solo uso" in ventana.motivos.text()
-    assert ventana.revision.informe["html"]["origen_meta_refresh"] == "https://nequi-premios.example"
+    assert ventana.revision.informe["origen_final"] == "https://nequi-premios.example"
 
 
 def test_formulario_renderizado_entra_en_el_dictamen_sin_activar_la_captura(ventana, monkeypatch):

@@ -27,6 +27,12 @@ from motor.dominios import DATOS
         ("www.xbox.com", "Xbox"),
         ("bancol.co", "Bancolombia"),
         ("account.apple.com", "Apple"),
+        ("apple-dns.net", "Apple"),
+        ("cloudflare-dns.com", "Cloudflare"),
+        ("google-analytics.com", "Google"),
+        ("youtube-nocookie.com", "YouTube"),
+        ("portal.telegram-zhs.telegram.org", "Telegram"),
+        ("supportt.apple.com", "Apple"),
         ("store.steampowered.com", "Steam"),
     ],
 )
@@ -88,6 +94,52 @@ def test_ediciones_en_marcas_del_catalogo(host, marca):
     assert resultado.solo_similitud
 
 
+@pytest.mark.parametrize(("host", "marca"), [
+    ("steam-supportt.example", "Steam"),
+    ("nequi-suport.example", "Nequi"),
+    ("paypal-supoprt.example", "PayPal"),
+    ("supportticloud.example", "Apple"),
+    ("apple.supportt.example", "Apple"),
+    ("apple-supportt.okta.com", "Apple"),
+])
+def test_marca_con_errata_en_la_accion(host, marca):
+    resultado = analizar_marca(host)
+    assert (resultado.estado, resultado.marca, resultado.puntos_sugeridos) == ("observado", marca, 35)
+    assert resultado.solo_similitud
+
+
+@pytest.mark.parametrize(("host", "marca", "solo_similitud"), [
+    ("nequirecoverylogin.example", "Nequi", False),
+    ("paypalaccountrecovery.example", "PayPal", False),
+    ("recuperarsteamcuenta.example", "Steam", False),
+    ("restablecer-cuenta-bbva.example", "BBVA", False),
+    ("steamaccountrecoverrylogin.example", "Steam", True),
+    ("apple.recoverylogin.example", "Apple", False),
+    ("paypalnewslogin.example", None, False),
+    ("applepielogin.example", None, False),
+    ("recoveryaccountlogin.example", None, False),
+])
+def test_contexto_compuesto_delimita_la_marca(host, marca, solo_similitud):
+    resultado = analizar_marca(host)
+    assert (resultado.marca, resultado.puntos_sugeridos, resultado.solo_similitud) == (
+        marca, 35 if marca else 0, solo_similitud,
+    )
+
+
+@pytest.mark.parametrize(("host", "marca"), [
+    ("telegram-zhs.com", "Telegram"),
+    ("steam-v92.example", "Steam"),
+    ("qs-icloud.example", "Apple"),
+    ("zona-paypal-documentos.example", "PayPal"),
+    ("inter-rapidisimo-oriente.example", "Inter Rapidísimo"),
+    ("paypal-portal.com", "PayPal"),
+])
+def test_marca_delimitada_con_modificadores_desconocidos(host, marca):
+    resultado = analizar_marca(host)
+    assert (resultado.estado, resultado.marca, resultado.puntos_sugeridos) == ("observado", marca, 35)
+    assert resultado.solo_similitud
+
+
 @pytest.mark.parametrize(
     "direccion",
     [
@@ -102,6 +154,13 @@ def test_ediciones_en_marcas_del_catalogo(host, marca):
         "sic.example",
         "envia.example",
         "apple.example",
+        "supportt.example",
+        "apple-logic.example",
+        "noticias-apple.example",
+        "apple-supporters.example",
+        "apple-pie.example",
+        "apple-dns.com",
+        "telegram-zhs.org",
         "steam.example",
         "portal.example/paypal?empresa=nequi",
         "nequi.okta.com",
@@ -131,6 +190,23 @@ def test_acortador_y_credenciales_son_senales_tecnicas():
     assert any("@" in senal for senal in resultado.senales)
     assert "secreto" not in repr(resultado)
     assert normalizar_visual("p@yp4l") == "paypal"
+
+
+@pytest.mark.parametrize(("url", "acortado"), [
+    ("https://share.google/token", True),
+    ("https://search.app/token", True),
+    ("https://www.google.com/share.google?q=token", True),
+    ("https://google.com/share%2egoogle/?q=token", True),
+    ("https://www.google.com/share.google/permalink", True),
+    ("https://www.google.com/share.google.html", False),
+    ("https://www.google.com/search?q=share.google", False),
+    ("https://share.google.example/token", False),
+    ("https://www.google.com.example/share.google?q=token", False),
+])
+def test_reconoce_formatos_de_google_share(url, acortado):
+    resultado = analizar_url(url)
+    assert resultado.es_acortador == acortado
+    assert ("acortador" in resultado.indicadores) == acortado
 
 
 def test_extraccion_y_deteccion_sin_dns(monkeypatch):
@@ -206,6 +282,42 @@ def test_cliente_documentado_en_plataforma_compartida_se_limita_al_host(tmp_path
     assert (exacto.marca, exacto.coincidencias[0].tipo) == ("Ejemplo", "autenticacion")
     for host in ("otro.okta.test", "sub.equipo.okta.test", "equipo.okta.test.example"):
         assert all(c.nombre != "Ejemplo" for c in analizar(host).coincidencias_marca)
+
+
+@pytest.mark.parametrize(("host", "esperada"), [
+    ("airbnb30784.example", "Airbnb"), ("57183spoitfy.example", "Spotify"),
+    ("vsia69124.example", "Visa"), ("otkaladera.pages.dev", "Okta"),
+    ("net.flix.centro507319.example", "Netflix"), ("zo.om.centro507319.example", "Zoom"),
+    ("zoom2024.example", None), ("ne.tflix.org", None), ("correo.portal.centro507319.example", None),
+])
+def test_identificadores_y_fragmentos_de_marca(host, esperada):
+    resultado = analizar_marca(host)
+    assert resultado.marca == esperada
+    assert resultado.puntos_sugeridos == (35 if esperada else 0)
+
+
+def test_nueva_marca_manual_se_reconoce_en_etiquetas_de_distinta_estructura(tmp_path, monkeypatch):
+    ficha = {"nombre": "Brúmela", "categoria": "finanzas", "dominios": {"brumela.test": "https://brumela.test/"}}
+    datos = {"marcas": [ficha], "plataformas_autenticacion": []}
+    (tmp_path / "marcas.json").write_text(json.dumps(datos), encoding="utf-8")
+    monkeypatch.setattr(brand_analyzer, "DATOS", tmp_path)
+    monkeypatch.setattr(brand_analyzer, "_catalogo", brand_analyzer._catalogo.__wrapped__)
+    for host in ("brumelamirador.pages.dev", "miradorbrumelacentral.github.io", "brumleamirador.vercel.app",
+                 "brumella.tercero.example", "brmela.centro392884.test", "brumleaverificar.example"):
+        resultado = analizar_marca(host)
+        assert (resultado.marca, resultado.puntos_sugeridos) == ("Brúmela", 35), host
+    for host in ("brumela.test", "brumella.brumela.test", "noticiasbrumela.pages.dev",
+                 "portal.example/brumella?marca=brumela"):
+        assert analizar_marca(host).puntos_sugeridos == 0, host
+
+
+def test_dos_alias_equivalentes_en_una_errata_breve_no_atribuyen_una_marca(tmp_path, monkeypatch):
+    marcas = [{"nombre": alias.upper(), "categoria": "finanzas", "contextuales": [alias],
+               "dominios": {f"{alias}.test": ""}} for alias in ("zalu", "zulu")]
+    (tmp_path / "marcas.json").write_text(json.dumps({"marcas": marcas, "plataformas_autenticacion": []}))
+    monkeypatch.setattr(brand_analyzer, "DATOS", tmp_path)
+    monkeypatch.setattr(brand_analyzer, "_catalogo", brand_analyzer._catalogo.__wrapped__)
+    assert analizar_marca("zelu.centro392884.example").marca is None
 
 
 def test_cada_relacion_tiene_fuente_y_apunta_al_acceso_exacto_de_otro_proveedor():

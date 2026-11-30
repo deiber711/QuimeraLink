@@ -9,9 +9,11 @@ from motor.analisis import analizar
 from analyzers.brand_analyzer import lineas_catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
 from analyzers.reputation import actualizar_listas, lineas_actualizacion, lineas_reputacion
+from dataclasses import replace
+from analyzers.rdap_dns import analizar_dns_rdap
 from motor.captura import tomar_captura
 from motor.informe import generar_informe
-from motor.inspeccion import describir, inspeccionar
+from motor.inspeccion import describir, destino_final, inspeccionar
 
 
 def main() -> int:
@@ -42,11 +44,13 @@ def main() -> int:
         abrir()
         return 0
     try:
-        resultado = analizar(args.url, consultar_dominio=args.dns_rdap)
+        resultado = analizar(args.url, consultar_dominio=args.dns_rdap and not args.inspeccionar)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    inspeccion = inspeccionar(args.url, javascript=True) if args.inspeccionar else None
+    inspeccion = inspeccionar(args.url, javascript=True, seguir_meta=True) if args.inspeccionar else None
+    if inspeccion and args.dns_rdap:
+        resultado = replace(resultado, dns_rdap=analizar_dns_rdap(destino_final(inspeccion) or args.url))
     informe = generar_informe(resultado, inspeccion)
     if args.json:
         print(json.dumps(informe, ensure_ascii=True, indent=2))
@@ -65,7 +69,12 @@ def main() -> int:
 
 def _imprimir(resultado, inspeccion, informe):
     print(f"{informe['nivel']} · {informe['puntos']}/100 · Cobertura {informe['cobertura']}")
-    print("Destino:", resultado.dominio)
+    if acortador := informe.get("acortador"):
+        print(f"Enlace acortado · {resultado.dominio}")
+        if destino := acortador["dominio_alcanzado"]:
+            print(f"Dominio alcanzado · {destino}")
+    else:
+        print("Destino:", resultado.dominio)
     if aviso := informe["disponibilidad"]:
         print(f"{aviso['host']} · {aviso['mensaje']}")
     if resultado.dominio_registrable:
@@ -85,4 +94,4 @@ def _imprimir(resultado, inspeccion, informe):
         print(f"+{regla['puntos']} · {regla['motivo']}")
     print(informe["recomendacion"])
     if inspeccion:
-        print("\n" + describir(inspeccion))
+        print("\n" + describir(inspeccion, urls_completas=True))

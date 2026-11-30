@@ -5,10 +5,11 @@ from motor.analisis import Resultado
 from analyzers.reputation import FUENTES
 from analyzers.url_analyzer import MENSAJES_URL
 from motor.dominios import dominio_registrable
-from motor.inspeccion import Inspeccion, acceso_documentado, evidencias_redirecciones
+from motor.inspeccion import Inspeccion, destino_final, acceso_documentado, evidencias_redirecciones
 
 
-VERSION_REGLAS = 5
+VERSION_REGLAS = 14
+NIVEL_OFICIAL = "Enlace oficial sin señales de peligro"
 UMBRALES = (40, 70)
 PESOS_URL = {
     "usuario_url": 15, "dominio_incrustado": 12, "dominio_ruta": 8,
@@ -16,7 +17,7 @@ PESOS_URL = {
 }
 PESOS = {
     **PESOS_URL, "tls_rechazado": 10, "descenso_https": 8,
-    "reputacion": 70, "marca": 35, "registro_reciente": 10,
+    "reputacion": 70, "marca": 35, "marca_sufijo_ruta": 5, "marca_identidad": 15, "registro_reciente": 10,
     "credenciales": 20, "http_sensible": 10, "formulario_externo": 20,
 }
 
@@ -54,6 +55,14 @@ def _disponibilidad(resultado, inspeccion):
     return None
 
 
+def _marca_oficial(resultado, pasos):
+    marca = next((c.nombre for c in resultado.coincidencias_marca if c.tipo in ("dominio", "autenticacion")), None)
+    if marca and all(acceso_documentado(urlsplit(paso.origen), urlsplit(paso.origen_redireccion))
+                     for paso in pasos if paso.origen_redireccion):
+        return marca
+    return None
+
+
 def _reglas_formularios(origen, formularios, marca_final):
     if not formularios:
         return
@@ -87,38 +96,46 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
     marca = resultado.analisis_marca
     marca_final = bool(marca and marca.puntos_sugeridos)
     marca_observada = marca_final
+    refuerzo_marca = marca.refuerzo_url if marca else None
+    identidad_ajena = None
     similitud_sola = bool(marca and marca.solo_similitud)
     consultas = [(resultado.dominio, resultado.reputacion)]
     reglas_formularios = {}
     indicadores = set(resultado.indicadores_url)
+    host_acortador = resultado.dominio if "acortador" in indicadores else None
     descenso = False
     js = inspeccion.javascript if inspeccion else None
     if inspeccion:
         observaciones.extend(evidencias_redirecciones(inspeccion.pasos))
-        for paso in inspeccion.pasos:
+        for indice, paso in enumerate(inspeccion.pasos):
             indicadores.update(paso.indicadores_url)
             if paso.origen_redireccion:
+                if "acortador" in paso.indicadores_url:
+                    host_acortador = urlsplit(paso.origen_redireccion).hostname
                 descenso |= paso.origen.startswith("https://") and paso.origen_redireccion.startswith("http://")
                 marca_observada |= bool(paso.puntos_marca_destino)
-                if not paso.redireccion_html:
+                refuerzo_marca = refuerzo_marca or paso.refuerzo_marca_destino
+                if not paso.redireccion_html or indice + 1 < len(inspeccion.pasos):
                     marca_final = bool(paso.puntos_marca_destino)
                     similitud_sola = paso.marca_solo_similitud
                 if paso.reputacion_destino is not None:
                     consultas.append((urlsplit(paso.origen_redireccion).hostname, paso.reputacion_destino))
-        muestras = [(inspeccion.formularios, inspeccion.senales_contenido)]
+        muestras = [(inspeccion.formularios, inspeccion.senales_contenido, inspeccion.afirmaciones_marca)]
         if js and js.formularios is not None:
-            muestras.append((js.formularios, js.senales_contenido))
+            muestras.append((js.formularios, js.senales_contenido, js.afirmaciones_marca))
         if js and js.limitacion:
             limitaciones.append(("B", "JavaScript · " + js.limitacion))
         if inspeccion.limitacion:
             limitaciones.append(("B", inspeccion.limitacion))
-        for formularios, senales in muestras:
-            marca_observada |= bool(senales)
+        for formularios, senales, afirmaciones in muestras:
+            marca_observada |= bool(senales or afirmaciones)
+            if afirmaciones:
+                identidad_ajena = identidad_ajena or afirmaciones[0]
             observaciones.extend(("B", senal) for senal in senales)
             if not formularios or not inspeccion.pasos:
                 continue
             origen = inspeccion.pasos[-1].origen
-            marca_con_contexto = (marca_final and not similitud_sola) or bool(senales)
+            marca_con_contexto = (marca_final and not similitud_sola) or bool(senales or afirmaciones)
             reglas_formularios.update(_reglas_formularios(origen, formularios, marca_con_contexto))
             for f in formularios:
                 if f.sensible:
@@ -142,6 +159,10 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
         reglas.append(("reputacion", "Alto riesgo por reputación. Coincidencia vigente en una lista de phishing."))
     if marca_observada:
         reglas.append(("marca", "Indicios de suplantación de marca en el enlace o la página."))
+    if refuerzo_marca:
+        reglas.append(("marca_sufijo_ruta", refuerzo_marca))
+    if identidad_ajena:
+        reglas.append(("marca_identidad", identidad_ajena))
     dominio = resultado.dns_rdap
     if dominio:
         for fuente, consulta in (("DNS", dominio.dns), ("RDAP", dominio.rdap)):
@@ -170,16 +191,29 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
         disponibilidad = dict(estado=estado, host=host, mensaje=_MENSAJES_DISPONIBILIDAD[estado], detalle=detalle)
         if detalle:
             limitaciones.append(("B", detalle))
+    ultimo = inspeccion.pasos[-1] if inspeccion and inspeccion.pasos else None
+    pagina_disponible = (disponibilidad is None and ultimo is not None
+                         and ultimo.estado is not None and 200 <= ultimo.estado < 300)
+    acortador = None
+    if host_acortador:
+        destino = urlsplit(ultimo.origen).hostname if pagina_disponible and not ultimo.origen_redireccion else None
+        dominio_acortador = dominio_registrable(host_acortador) or host_acortador
+        if destino and (dominio_registrable(destino) or destino) == dominio_acortador:
+            destino = None
+        acortador = dict(dominio_alcanzado=destino)
+        if inspeccion and not destino:
+            limitaciones.append(("B", "No se pudo confirmar el destino final del enlace acortado."))
     html = None
-    if inspeccion and inspeccion.pasos and inspeccion.formularios is not None:
-        ultimo = inspeccion.pasos[-1]
+    if ultimo and inspeccion.formularios is not None:
         html = dict(origen=ultimo.origen,
                     formularios_con_codigo_un_solo_uso=sum(f.codigo_un_solo_uso for f in inspeccion.formularios),
                     origen_meta_refresh=ultimo.origen_redireccion if ultimo.redireccion_html else None)
     return dict(reglas=[dict(id=i, puntos=PESOS[i], motivo=m) for i, m in reglas], html=html,
                 javascript=js.resumen() if js else None,
                 observaciones=observaciones, limitaciones=limitaciones, reputacion=fuentes,
-                disponibilidad=disponibilidad, dns_rdap_solicitado=dominio is not None,
+                disponibilidad=disponibilidad, pagina_disponible=pagina_disponible, acortador=acortador,
+                marca_oficial=_marca_oficial(resultado, inspeccion.pasos) if pagina_disponible else None,
+                dns_rdap_solicitado=dominio is not None,
                 inspeccion_solicitada=inspeccion is not None,
                 dns_rdap=(dict(dns=dominio.dns.estado, rdap=dominio.rdap.estado,
                                antiguedad_dias=dominio.rdap.antiguedad_dias,
@@ -189,7 +223,8 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
 def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None):
     if modo not in ("A", "B", "C"):
         raise ValueError("Modo de dictamen desconocido.")
-    reglas = [r for r in evidencia["reglas"] if r["id"] != omitir and (
+    omitidas = {omitir, "marca_sufijo_ruta", "marca_identidad"} if omitir == "marca" else {omitir}
+    reglas = [r for r in evidencia["reglas"] if r["id"] not in omitidas and (
         modo == "C" or (r["id"] == "reputacion") == (modo == "A")
     )]
     observaciones = [texto for origen, texto in evidencia["observaciones"] if modo in (origen, "C")]
@@ -203,6 +238,8 @@ def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None
         nivel = "Sospechosa"
     elif puntos or observaciones:
         nivel = "Precaución"
+    elif modo == "C" and evidencia.get("marca_oficial"):
+        nivel = NIVEL_OFICIAL
     elif limitaciones:
         nivel = "Inconcluso"
     else:
@@ -218,13 +255,32 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, 
     if evidencia is None:
         evidencia = recoger_evidencia(resultado, inspeccion)
     decision = dictaminar(evidencia)
-    return dict(version_reglas=VERSION_REGLAS, dominio=resultado.dominio,
-                puntos=decision["puntos"], nivel=decision["nivel"], cobertura=decision["cobertura"],
-                disponibilidad=evidencia["disponibilidad"], dns_rdap_solicitado=evidencia["dns_rdap_solicitado"],
-                inspeccion_solicitada=evidencia["inspeccion_solicitada"], dns_rdap=evidencia["dns_rdap"],
-                html=evidencia.get("html"), javascript=evidencia.get("javascript"),
-                reglas=decision["reglas"], observaciones=decision["observaciones"],
-                reputacion=evidencia["reputacion"], limitaciones=decision["limitaciones"],
-                recomendacion=("Evita ingresar datos y abre el servicio por un canal oficial."
-                               if decision["reglas"] or decision["observaciones"]
-                               else "Verifica el destino antes de ingresar datos."))
+    acortador = evidencia.get("acortador")
+    if acortador and not acortador["dominio_alcanzado"] and decision["nivel"] == "Precaución":
+        recomendacion = "El destino final sigue sin confirmar. Pide el enlace completo antes de abrirlo o ingresar datos."
+    elif decision["reglas"] or decision["observaciones"]:
+        recomendacion = "Evita ingresar datos y abre el servicio por un canal oficial."
+    elif decision["nivel"] == NIVEL_OFICIAL:
+        recomendacion = f"Puedes continuar. El enlace coincide con una dirección oficial de {evidencia['marca_oficial']}."
+    elif evidencia.get("pagina_disponible"):
+        recomendacion = "Ten cuidado. No hay información suficiente para verificar si el enlace es engañoso."
+    else:
+        recomendacion = "Verifica el destino antes de ingresar datos."
+    informe = dict(version_reglas=VERSION_REGLAS, dominio=resultado.dominio,
+                   puntos=decision["puntos"], nivel=decision["nivel"], cobertura=decision["cobertura"],
+                   disponibilidad=evidencia["disponibilidad"], dns_rdap_solicitado=evidencia["dns_rdap_solicitado"],
+                   inspeccion_solicitada=evidencia["inspeccion_solicitada"], dns_rdap=evidencia["dns_rdap"],
+                   html=evidencia.get("html"), javascript=evidencia.get("javascript"),
+                   reglas=decision["reglas"], observaciones=decision["observaciones"],
+                   reputacion=evidencia["reputacion"], limitaciones=decision["limitaciones"],
+                   recomendacion=recomendacion)
+    if inspeccion and any(p.url_visitada for p in inspeccion.pasos):
+        informe["redirecciones"] = [
+            dict(origen=p.origen, estado=p.estado, destino_anunciado=p.origen_redireccion,
+                 mecanismo=("meta refresh" if p.redireccion_html else "HTTP") if p.origen_redireccion else None)
+            for p in inspeccion.pasos
+        ]
+        informe["origen_final"] = inspeccion.pasos[-1].origen if destino_final(inspeccion) else None
+    if acortador:
+        informe["acortador"] = acortador
+    return informe

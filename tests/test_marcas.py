@@ -10,6 +10,19 @@ from marcas import CoincidenciaMarca
 
 
 class MarcasTests(unittest.TestCase):
+    def test_marca_como_subdominio_de_un_tercero(self):
+        datos = json.loads((DATOS / "marcas.json").read_text(encoding="utf-8"))
+        for ficha in datos["marcas"]:
+            alias = (ficha.get("distintivos") or ficha["contextuales"])[0]
+            with self.subTest(marca=ficha["nombre"]):
+                resultado = analizar(f"https://{alias}.tercero.example/").analisis_marca
+                self.assertEqual(resultado.marca, ficha["nombre"])
+                self.assertGreater(resultado.puntos_sugeridos, 0)
+
+        caso = analizar("https://telegram.cornrun.com/").analisis_marca
+        self.assertEqual(caso.marca, "Telegram")
+        self.assertIn("cornrun.com", caso.explicacion)
+
     def test_alias_del_catalogo_con_menciones_y_solicitudes(self):
         datos = json.loads((DATOS / "marcas.json").read_text(encoding="utf-8"))
         for ficha in datos["marcas"]:

@@ -6,13 +6,14 @@ from PySide6.QtCore import QIODevice, QObject, QPoint, QRectF, QRunnable, QSaveF
 from PySide6.QtGui import QIcon, QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QProgressBar, QPushButton, QScrollArea, QTextEdit, QVBoxLayout, QWidget,
+    QMessageBox, QProgressBar, QPushButton, QScrollArea, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
 from analyzers.brand_analyzer import lineas_catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
-from analyzers.reputation import actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
+from analyzers.reputation import FUENTES, actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
 from motor.captura import imagen
+from motor.informe import NIVEL_OFICIAL
 from motor.inspeccion import describir
 from motor.revision import analizar_completo
 
@@ -49,6 +50,19 @@ QProgressBar {border:none;background:#303f56;border-radius:3px;}
 QProgressBar::chunk {background:#93dec9;border-radius:3px;}
 """
 
+ESTILO_CONFIGURACION = """
+QLabel#tituloConfiguracion { font-size:26px; font-weight:700; }
+QLabel#ajuste { font-weight:600; }
+QLabel#estadoCaptura { color:#c2cfe3; font-size:13px; }
+QLabel#estadoCaptura[activa="true"] { color:#9be8d0; }
+QLabel#version { color:#9aadc8; font-size:12px; }
+QPushButton#ayudaCaptura { padding:0; border-radius:12px; color:#b9cff0; }
+QPushButton#listo { min-width:96px; background:#9be8d0; color:#0c322e; border-color:#9be8d0; }
+QPushButton#listo:hover { background:#c0f7e5; }
+QPushButton#listo:focus { border-color:#aae9ff; }
+QToolTip { background:#203049; color:#ecf1ff; border:1px solid #50617c; padding:6px; }
+"""
+
 
 def etiqueta(texto="", nombre=""):
     widget = QLabel(texto)
@@ -68,6 +82,7 @@ def tarjeta(nombre="panel", margen=22):
 
 
 ICONO = Path(__file__).resolve().parents[1] / "recursos" / "QuimeraLink.ico"
+VERSION = "v1.7"
 
 
 def logo(lado):
@@ -118,6 +133,39 @@ class Puntaje(QWidget):
         p.end()
 
 
+class Interruptor(QCheckBox):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(54, 32)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def hitButton(self, posicion):
+        return self.rect().contains(posicion)
+
+    def paintEvent(self, evento):
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        if self.hasFocus():
+            pintor.setPen(QPen(QColor("#aae9ff"), 1.5))
+            pintor.drawRoundedRect(QRectF(1, 1, 52, 30), 15, 15)
+
+        if self.isChecked():
+            fondo, borde, control = "#9be8d0", "#9be8d0", "#123831"
+            x = 30
+        else:
+            fondo, borde, control = "#344660", "#8196b6", "#ecf1ff"
+            x = 8
+
+        pintor.setPen(QPen(QColor(borde), 1))
+        pintor.setBrush(QColor(fondo))
+        pintor.drawRoundedRect(QRectF(4, 4, 46, 24), 12, 12)
+        pintor.setPen(Qt.PenStyle.NoPen)
+        pintor.setBrush(QColor(control))
+        pintor.drawEllipse(QRectF(x, 8, 16, 16))
+        pintor.end()
+
+
 class Avisos(QObject):
     progreso = Signal(str)
     terminado = Signal(object, str)
@@ -146,18 +194,19 @@ NIVELES = {
     "Precaución": ("Usa este enlace con precaución", "#f6d58a"),
     "Inconcluso": ("Falta información para decidir", "#becff5"),
     "Sin indicadores detectados": ("Sin señales de engaño detectadas", "#a4e4d1"),
+    NIVEL_OFICIAL: (NIVEL_OFICIAL, "#a4e4d1"),
 }
 
 def razones(revision):
     d = revision.informe
     marca = revision.resultado.analisis_marca
-    nombre = marca.marca if marca and marca.puntos_sugeridos else None
     textos = {
         "reputacion": "El enlace o uno de sus destinos figura en una lista de sitios denunciados por engaño.",
-        "marca": (f"La dirección se parece a la de {nombre} y está fuera de sus sitios conocidos." if nombre
+        "marca": (marca.explicacion if marca and marca.puntos_sugeridos
                   else "Hay indicios de que el sitio intenta hacerse pasar por una marca conocida."),
         "formulario_externo": "Un formulario envía información sensible a otro sitio sin relación conocida.",
         "http_sensible": "Los datos que pide la página podrían viajar sin protección.",
+        "acortador": "El enlace está acortado y oculta el destino a primera vista.",
         "registro_reciente": "CUIDADO: La dirección del sitio se registró hace menos de un mes, lo que puede indicar un intento de engaño.",
     }
     motivos = [textos.get(r["id"], r["motivo"]) for r in d["reglas"]]
@@ -357,27 +406,84 @@ class Ventana(QWidget):
     def configurar(self):
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Configuración")
+        dialogo.setStyleSheet(ESTILO_CONFIGURACION)
         caja = QVBoxLayout(dialogo)
-        caja.setContentsMargins(22, 20, 22, 20)
-        caja.addWidget(etiqueta("Configuración", "nivel"))
-        opcion = QCheckBox("Incluir una captura de la página")
+        caja.setContentsMargins(24, 22, 24, 20)
+        caja.setSpacing(16)
+        caja.addWidget(etiqueta("Configuración", "tituloConfiguracion"))
+
+        captura, contenido = tarjeta(margen=16)
+        fila = QHBoxLayout()
+        fila.setSpacing(8)
+        titulo_captura = "Incluir una captura de la página"
+        descripcion = ("Hace una visita adicional para mostrar una imagen del enlace original. "
+                       "La imagen se mantiene en memoria.")
+        tooltip = f'<p style="white-space:normal">{descripcion}</p>'
+        titulo = etiqueta(titulo_captura, "ajuste")
+        titulo.setWordWrap(False)
+        titulo.setToolTip(tooltip)
+        fila.addWidget(titulo)
+        ayuda = QPushButton("?")
+        ayuda.setObjectName("ayudaCaptura")
+        ayuda.setFixedSize(24, 24)
+        ayuda.setAutoDefault(False)
+        ayuda.setCursor(Qt.CursorShape.PointingHandCursor)
+        ayuda.setAccessibleName("Información sobre la captura")
+        ayuda.setAccessibleDescription(descripcion)
+        ayuda.setToolTip(tooltip)
+        ayuda.clicked.connect(lambda: QToolTip.showText(ayuda.mapToGlobal(ayuda.rect().bottomRight()), tooltip, ayuda))
+        fila.addWidget(ayuda)
+        fila.addStretch()
+        estado_captura = etiqueta(nombre="estadoCaptura")
+        estado_captura.setWordWrap(False)
+        fila.addWidget(estado_captura)
+        opcion = Interruptor()
+        opcion.setAccessibleName(titulo_captura)
+        opcion.setAccessibleDescription(descripcion)
+        opcion.setToolTip(tooltip)
         opcion.setChecked(self.ajustes.value("captura", False, type=bool))
-        caja.addWidget(opcion)
-        caja.addWidget(etiqueta("Hace una visita adicional para mostrar una imagen del enlace original. "
-                                "La imagen se mantiene en memoria.", "muted"))
+        fila.addWidget(opcion)
+        contenido.addLayout(fila)
+        caja.addWidget(captura)
+
+        def mostrar_captura(activa):
+            estado_captura.setText("Activada" if activa else "Desactivada")
+            estado_captura.setProperty("activa", activa)
+            estado_captura.style().unpolish(estado_captura)
+            estado_captura.style().polish(estado_captura)
+
+        mostrar_captura(opcion.isChecked())
+        opcion.toggled.connect(mostrar_captura)
         opcion.toggled.connect(lambda valor: self.ajustes.setValue("captura", valor))
-        caja.addWidget(etiqueta("Estado de las listas de reputación", "kicker"))
-        estado = etiqueta()
-        caja.addWidget(estado)
+
+        listas, contenido = tarjeta(margen=16)
+        contenido.setSpacing(12)
+        contenido.addWidget(etiqueta("Listas de reputación", "subtitulo"))
+        estados_fuente = {}
+        for fuente in FUENTES:
+            fila = QVBoxLayout()
+            fila.setSpacing(3)
+            fila.addWidget(etiqueta(fuente.nombre, "ajuste"))
+            estado = etiqueta(nombre="muted")
+            fila.addWidget(estado)
+            contenido.addLayout(fila)
+            estados_fuente[fuente] = estado
+
         actualizar = QPushButton("Actualizar listas")
-        caja.addWidget(actualizar)
+        actualizar.setAutoDefault(False)
         actualizar.clicked.connect(self.renovar_listas)
+        contenido.addWidget(actualizar, 0, Qt.AlignmentFlag.AlignLeft)
+        estado_actualizacion = etiqueta(nombre="estado")
+        contenido.addWidget(estado_actualizacion)
+        caja.addWidget(listas)
 
         def refrescar():
             estados = estado_listas()
-            lineas = [f"{f.nombre} · {mensaje}" for f, (_, mensaje) in estados.items()]
+            for fuente, (_, mensaje) in estados.items():
+                estados_fuente[fuente].setText(mensaje)
             aviso = "Descargando listas…" if self.renovando_listas else self.aviso_listas
-            estado.setText("\n".join(lineas + ([aviso] if aviso else [])))
+            estado_actualizacion.setText(aviso)
+            estado_actualizacion.setVisible(bool(aviso))
             actualizar.setEnabled(not self.renovando_listas and any(not v for v, _ in estados.values()))
 
         self.cambio_listas.connect(refrescar)
@@ -385,10 +491,20 @@ class Ventana(QWidget):
         reloj.timeout.connect(refrescar)
         reloj.start(60000)
         refrescar()
+
+        pie = QHBoxLayout()
+        version = etiqueta(VERSION, "version")
+        version.setAccessibleName(f"Versión {VERSION}")
+        pie.addWidget(version)
+        pie.addStretch()
         listo = QPushButton("Listo")
+        listo.setObjectName("listo")
+        listo.setDefault(True)
         listo.clicked.connect(dialogo.accept)
-        caja.addWidget(listo, 0, Qt.AlignmentFlag.AlignRight)
-        dialogo.resize(410, 180)
+        pie.addWidget(listo)
+        caja.addLayout(pie)
+        listo.setFocus()
+        dialogo.resize(520, dialogo.sizeHint().height())
         dialogo.exec()
         self.cambio_listas.disconnect(refrescar)
         dialogo.deleteLater()
@@ -440,14 +556,11 @@ class Ventana(QWidget):
         titulo, color = NIVELES[d["nivel"]]
         self.nivel.setText(titulo)
         self.nivel.setStyleSheet(f"color:{color};")
-        self.host.setText(d["dominio"])
-        self.puntos.mostrar(d["puntos"], color, bool(d["puntos"]) or d["cobertura"] != "parcial")
-        if d["nivel"] in ("Alto riesgo", "Sospechosa", "Precaución"):
-            self.consejo.setText("Evita escribir tus datos aquí. Abre la aplicación oficial o busca por tu cuenta este enlace.")
-        elif d["nivel"] == "Inconcluso":
-            self.consejo.setText("Antes de continuar, confirma el enlace con quien te lo envió por otro medio.")
-        else:
-            self.consejo.setText("Comprueba que reconoces la dirección antes de compartir información personal.")
+        destino = d.get("acortador", {}).get("dominio_alcanzado")
+        self.host.setText(f"{d['dominio']} → {destino}" if destino else d["dominio"])
+        estimable = bool(d["puntos"]) or d["cobertura"] != "parcial" or d["nivel"] == NIVEL_OFICIAL
+        self.puntos.mostrar(d["puntos"], color, estimable)
+        self.consejo.setText(d["recomendacion"])
         motivos = razones(revision)
         if aviso := d["disponibilidad"]:
             motivos.append(aviso["mensaje"])
@@ -508,7 +621,7 @@ class Ventana(QWidget):
         lineas.extend(["", "Reputación", *lineas_actualizacion(revision.actualizaciones), *lineas_reputacion(r.reputacion)])
         if r.dns_sistema:
             lineas.extend(["", "DNS del sistema", r.dns_sistema.explicacion])
-        lineas.extend(["", *lineas_dns_rdap(r.dns_rdap), "", describir(revision.inspeccion)])
+        lineas.extend(["", *lineas_dns_rdap(r.dns_rdap), "", describir(revision.inspeccion, urls_completas=True)])
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Informe detallado · QuimeraLink")
         caja = QVBoxLayout(dialogo)

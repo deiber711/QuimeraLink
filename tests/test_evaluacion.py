@@ -49,7 +49,7 @@ def test_equivalencia_con_commit_original(listas):
     for nombre, informe in actuales.items():
         html_esperado = (dict(origen="https://nequi-premios.example", formularios_con_codigo_un_solo_uso=0,
                               origen_meta_refresh=None) if nombre == "sobre_tope_con_redireccion" else None)
-        assert informe == esperado[nombre] | dict(version_reglas=5, html=html_esperado, javascript=None)
+        assert informe == esperado[nombre] | dict(version_reglas=14, html=html_esperado, javascript=None)
     resultado, inspeccion = escenarios()["sobre_tope_con_redireccion"]
     evidencia = recoger_evidencia(resultado, inspeccion)
     assert sum(r["puntos"] for r in evidencia["reglas"]) == 155

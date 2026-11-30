@@ -16,7 +16,9 @@ import unicodedata
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 from motor.analisis import analizar
-from analyzers.brand_analyzer import cliente_de_proveedor, es_opcion_de_proveedor, misma_entidad, senales_marcas_en_pagina
+from analyzers.brand_analyzer import (
+    cliente_de_proveedor, es_opcion_de_proveedor, misma_entidad, senales_identidad_oficial, senales_marcas_en_pagina,
+)
 from analyzers.html_analyzer import Formulario, FormulariosHTML
 from analyzers.reputation import ResultadoReputacion, lineas_reputacion
 from analyzers.url_analyzer import analizar_url
@@ -55,6 +57,8 @@ class PasoHTTP:
     indicadores_url: tuple[str, ...] = ()
     tls_rechazado: bool = False
     marca_solo_similitud: bool = False
+    refuerzo_marca_destino: str | None = None
+    url_visitada: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,7 @@ class ObservacionJS:
     nuevos_o_modificados: tuple[Formulario, ...] = ()
     senales_contenido: tuple[str, ...] = ()
     limitacion: str | None = None
+    afirmaciones_marca: tuple[str, ...] = ()
 
     def resumen(self):
         return dict(estado=self.estado, total_renderizados=len(self.formularios) if self.formularios is not None else None,
@@ -80,6 +85,7 @@ class Inspeccion:
     dominios_contactados: tuple[str, ...] = ()
     fallo_acceso: Literal['nxdomain', 'sin_direccion', 'inaccesible'] | None = None
     javascript: ObservacionJS | None = None
+    afirmaciones_marca: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,7 @@ class DocumentoHTML:
     url_refresh: str | None = field(repr=False)
     tiene_javascript: bool = False
     huellas: tuple[bytes, ...] = field(default=(), repr=False)
+    afirmaciones_marca: tuple[str, ...] = ()
 
 
 def _destino_refresh(contenido, url, base):
@@ -317,8 +324,14 @@ def analizar_html(html: str, url: str) -> tuple[DocumentoHTML, str | None]:
                      if c.isspace() or not unicodedata.category(c).startswith('C'))
     titulo = ' '.join(titulo.split())[:160] or None
     formularios = pagina.destinos(url)
+    partes = urlsplit(url)
+    afirmaciones = tuple(senales_identidad_oficial(
+        partes.hostname, _registrable(partes.hostname), titulo,
+        https_estandar=partes.scheme == 'https' and partes.port in (None, 443),
+    ))
     return DocumentoHTML(titulo, formularios, pagina.senales_contenido(url, titulo, formularios),
-                         pagina.refresh or None, pagina.tiene_javascript, pagina.formularios.huellas), limitacion
+                         pagina.refresh or None, pagina.tiene_javascript, pagina.formularios.huellas,
+                         afirmaciones), limitacion
 
 
 def _observar_javascript(documento, url, cuerpo, cabeceras, al_conectar):
@@ -338,7 +351,7 @@ def _observar_javascript(documento, url, cuerpo, cabeceras, al_conectar):
             cambios.append(formulario)
     limitacion = problema or error
     return ObservacionJS('parcial' if limitacion else 'observado', final.formularios, tuple(cambios),
-                         final.senales_contenido, limitacion)
+                         final.senales_contenido, limitacion, final.afirmaciones_marca)
 
 
 def _leer_html(respuesta, url, limite):
@@ -377,7 +390,7 @@ def _leer_html(respuesta, url, limite):
     return documento, limitacion or error, bytes(contenido)
 
 
-def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, javascript=False) -> Inspeccion:
+def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, javascript=False, seguir_meta=False) -> Inspeccion:
     """Recoge evidencia de una URL por GET y sigue hasta cinco redirecciones públicas."""
     try:
         # La inspección solo necesita la URL de captura en el primer paso.
@@ -397,7 +410,7 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
     contactados = {}
     visitados = set()
     titulo = formularios = limitacion = None
-    senales_contenido = ()
+    senales_contenido = afirmaciones_marca = ()
     fallo_acceso = None
     observacion_js = ObservacionJS('sin_documento') if javascript else None
     muestra = None
@@ -410,7 +423,10 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
     while destino not in visitados:
         visitados.add(destino)
         origen_actual = _origen(destino)
-        pasos.append(PasoHTTP(origen_actual, None))
+        pasos.append(PasoHTTP(origen_actual, None, url_visitada=destino if seguir_meta else None))
+        titulo = formularios = muestra = None
+        senales_contenido = afirmaciones_marca = ()
+        observacion_js = ObservacionJS('sin_documento') if javascript else None
         try:
             with _solicitar(destino, tls, limite, contactados.setdefault, **opciones) as respuesta:
                 pasos[-1] = replace(pasos[-1], estado=respuesta.status)
@@ -424,6 +440,7 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
                         break
                     titulo, formularios = documento.titulo, documento.formularios
                     senales_contenido = documento.senales_contenido
+                    afirmaciones_marca = documento.afirmaciones_marca
                     if javascript:
                         if limitacion:
                             observacion_js = ObservacionJS('incompleto', limitacion='El HTML inicial quedó incompleto.')
@@ -462,9 +479,10 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
                     indicadores_url=analisis_siguiente.indicadores_url,
                     marca_solo_similitud=analisis_siguiente.analisis_marca.solo_similitud,
                     puntos_marca_destino=analisis_siguiente.analisis_marca.puntos_sugeridos,
+                    refuerzo_marca_destino=analisis_siguiente.analisis_marca.refuerzo_url,
                     reputacion_destino=analisis_siguiente.reputacion,
                 )
-                if es_html:
+                if es_html and (not seguir_meta or limitacion):
                     break
                 if len(pasos) > MAX_REDIRECCIONES:
                     limitacion = 'Se alcanzó el límite de cinco redirecciones.'
@@ -490,7 +508,7 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
     if muestra:
         observacion_js = _observar_javascript(*muestra, contactados.setdefault)
     return Inspeccion(tuple(pasos), titulo, formularios, limitacion, senales_contenido, tuple(contactados),
-                      fallo_acceso=fallo_acceso, javascript=observacion_js)
+                      fallo_acceso=fallo_acceso, javascript=observacion_js, afirmaciones_marca=afirmaciones_marca)
 
 
 def _registrable(host):
@@ -543,17 +561,29 @@ def senales_redirecciones(pasos):
         yield senal
 
 
-def describir(resultado: Inspeccion) -> str:
+def destino_final(resultado: Inspeccion) -> str | None:
+    if resultado.pasos:
+        ultimo = resultado.pasos[-1]
+        if (ultimo.estado is not None and 200 <= ultimo.estado < 300
+                and not ultimo.origen_redireccion and not resultado.limitacion):
+            return ultimo.url_visitada
+    return None
+
+
+def describir(resultado: Inspeccion, *, urls_completas=False) -> str:
     lineas = []
     if resultado.pasos:
         lineas.append('Recorrido de la solicitud')
     for paso in resultado.pasos:
         estado = f'HTTP {paso.estado}' if paso.estado is not None else 'Sin respuesta HTTP'
-        lineas.append(f'• {paso.origen} · {estado}')
+        direccion = paso.url_visitada if urls_completas and paso.url_visitada else paso.origen
+        lineas.append(f'• {direccion} · {estado}')
         if paso.origen_redireccion:
-            etiqueta = 'meta refresh del HTML, sin visitar' if paso.redireccion_html else 'destino anunciado'
+            etiqueta = 'meta refresh del HTML' if paso.redireccion_html else 'destino anunciado'
             lineas.append(f'  → {paso.origen_redireccion} ({etiqueta})')
     if resultado.pasos:
+        if urls_completas:
+            lineas.append('Destino final · ' + (destino_final(resultado) or 'sin confirmar'))
         dominios = ', '.join(resultado.dominios_contactados) or 'ninguno'
         lineas.append(f'Dominios contactados durante la inspección · {dominios}')
     for anterior, siguiente in zip(resultado.pasos, resultado.pasos[1:]):
@@ -567,8 +597,8 @@ def describir(resultado: Inspeccion) -> str:
         lineas.append(f'Destino anunciado por la última redirección · {resultado.pasos[-1].origen_redireccion}')
 
     respuestas = [paso for paso in resultado.pasos if paso.estado is not None]
-    if respuestas:
-        ultimo = respuestas[-1]
+    ultimo = respuestas[-1] if respuestas else None
+    if ultimo and not urls_completas:
         if ultimo.estado in REDIRECCIONES:
             lineas.append(f'Último origen que respondió · {ultimo.origen}')
         else:
@@ -576,7 +606,7 @@ def describir(resultado: Inspeccion) -> str:
             registrable = _registrable(urlsplit(ultimo.origen).hostname)
             if registrable:
                 lineas.append(f'Dominio registrable final · {registrable}')
-    senales = [*senales_redirecciones(resultado.pasos), *resultado.senales_contenido]
+    senales = [*senales_redirecciones(resultado.pasos), *resultado.senales_contenido, *resultado.afirmaciones_marca]
 
     if resultado.formularios is not None and respuestas:
         lineas.extend(('', f'Título · {resultado.titulo or "Sin título en el HTML inspeccionado"}'))
@@ -632,6 +662,7 @@ def describir(resultado: Inspeccion) -> str:
                 destinos = ', '.join(o or 'desconocido' for o in (f.origen, *f.destinos_botones)[:8])
                 lineas.append(f'• {cantidad} · {", ".join(campos) or "sin campos sensibles detectados"} · {destinos}')
             senales.extend(js.senales_contenido)
+            senales.extend(js.afirmaciones_marca)
         elif js.estado == 'sin_scripts':
             lineas.append('El HTML recibido carece de scripts o manejadores de eventos declarados.')
         elif js.estado == 'sin_documento':

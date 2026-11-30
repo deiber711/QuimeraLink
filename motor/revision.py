@@ -7,7 +7,7 @@ from motor.analisis import Resultado, analizar
 from analyzers.rdap_dns import analizar_dns_rdap
 from analyzers.reputation import Actualizacion, actualizar_listas, analizar_reputacion
 from motor.informe import generar_informe, recoger_evidencia
-from motor.inspeccion import Inspeccion, inspeccionar
+from motor.inspeccion import Inspeccion, destino_final, inspeccionar
 
 
 @dataclass(frozen=True)
@@ -43,11 +43,11 @@ def analizar_completo(enlace, progreso=lambda mensaje: None, *, consultar_reputa
     cambios = _renovar(resultado.reputacion) if consultar_reputacion is None else ()
     if any(not fuente.error for fuente in cambios):
         resultado = replace(resultado, reputacion=analizar_reputacion(enlace))
-    progreso("Consultando el registro y la antigüedad del sitio…")
-    resultado = replace(resultado, dns_rdap=analizar_dns_rdap(enlace))
     progreso("Revisando la página y los datos que solicita…")
     inspeccion = inspeccionar(enlace, consultar_reputacion=consultar_reputacion, capturar_tls=capturar_tls,
-                              javascript=True)
+                              javascript=True, seguir_meta=True)
+    progreso("Consultando el registro y la antigüedad del sitio…")
+    resultado = replace(resultado, dns_rdap=analizar_dns_rdap(destino_final(inspeccion) or enlace))
     evidencia = recoger_evidencia(resultado, inspeccion)
     return Revision(resultado, inspeccion, generar_informe(resultado, inspeccion, evidencia=evidencia), cambios,
                     evidencia)
