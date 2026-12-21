@@ -1,6 +1,7 @@
 """Panel de revisión de enlaces para escritorio."""
 import json
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QIODevice, QObject, QPoint, QRectF, QRunnable, QSaveFile, QSettings, Qt, QThreadPool, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon, QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap
@@ -12,8 +13,8 @@ from PySide6.QtWidgets import (
 from analyzers.brand_analyzer import lineas_catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
 from analyzers.reputation import FUENTES, actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
+from motor.cancelacion import trabajo as trabajo_cancelable
 from motor.captura import imagen
-from motor.informe import NIVEL_OFICIAL
 from motor.inspeccion import describir
 from motor.revision import analizar_completo
 
@@ -82,7 +83,7 @@ def tarjeta(nombre="panel", margen=22):
 
 
 ICONO = Path(__file__).resolve().parents[1] / "recursos" / "QuimeraLink.ico"
-VERSION = "v1.7"
+VERSION = "v1.8"
 
 
 def logo(lado):
@@ -108,7 +109,7 @@ class Puntaje(QWidget):
     def mostrar(self, valor, color, estimable=True):
         self.estimable = estimable
         self.valor, self.color = valor, color
-        descripcion = f"Índice de riesgo observado del {valor} %" if estimable else "Riesgo sin estimar"
+        descripcion = f"Índice de riesgo observado de {valor} sobre 100" if estimable else "Riesgo sin estimar"
         self.setAccessibleName(descripcion)
         self.setToolTip(descripcion + ". La escala resume los indicios detectados.")
         self.update()
@@ -126,10 +127,10 @@ class Puntaje(QWidget):
         fuente.setPixelSize(31)
         fuente.setBold(True)
         p.setFont(fuente)
-        p.drawText(QRectF(0, 23, 108, 41), Qt.AlignmentFlag.AlignCenter, f"{self.valor}%" if self.estimable else "—")
+        p.drawText(QRectF(0, 23, 108, 41), Qt.AlignmentFlag.AlignCenter, str(self.valor) if self.estimable else "—")
         fuente.setPixelSize(13)
         p.setFont(fuente)
-        p.drawText(QRectF(0, 61, 108, 19), Qt.AlignmentFlag.AlignCenter, "riesgo observado" if self.estimable else "sin estimar")
+        p.drawText(QRectF(0, 61, 108, 19), Qt.AlignmentFlag.AlignCenter, "de 100 puntos" if self.estimable else "sin estimar")
         p.end()
 
 
@@ -167,25 +168,27 @@ class Interruptor(QCheckBox):
 
 
 class Avisos(QObject):
-    progreso = Signal(str)
-    terminado = Signal(object, str)
+    progreso = Signal(object, str)
+    terminado = Signal(object, object, str)
 
 
 class Trabajo(QRunnable):
-    def __init__(self, operacion):
+    def __init__(self, operacion, evento):
         super().__init__()
         self.operacion = operacion
+        self.evento = evento
         self.avisos = Avisos()
 
     def run(self):
         try:
-            datos = self.operacion(self.avisos.progreso.emit)
+            with trabajo_cancelable(self.evento):
+                datos = self.operacion(lambda texto: self.avisos.progreso.emit(self.evento, texto))
         except ValueError as exc:
-            self.avisos.terminado.emit(None, str(exc))
+            self.avisos.terminado.emit(self.evento, None, str(exc))
         except Exception:
-            self.avisos.terminado.emit(None, "No se pudo completar la revisión. Inténtalo de nuevo.")
+            self.avisos.terminado.emit(self.evento, None, "No se pudo completar la revisión. Inténtalo de nuevo.")
         else:
-            self.avisos.terminado.emit(datos, "")
+            self.avisos.terminado.emit(self.evento, datos, "")
 
 
 NIVELES = {
@@ -194,7 +197,6 @@ NIVELES = {
     "Precaución": ("Usa este enlace con precaución", "#f6d58a"),
     "Inconcluso": ("Falta información para decidir", "#becff5"),
     "Sin indicadores detectados": ("Sin señales de engaño detectadas", "#a4e4d1"),
-    NIVEL_OFICIAL: (NIVEL_OFICIAL, "#a4e4d1"),
 }
 
 def razones(revision):
@@ -229,7 +231,7 @@ def razones(revision):
 def pendientes(revision):
     d = revision.informe
     faltan = []
-    if any(not e["vigente"] for e in d["reputacion"]):
+    if any(e["estado"] != "no_aplicable" and not e["vigente"] for e in d["reputacion"]):
         faltan.append("comparar el enlace con todas las listas de sitios denunciados")
     if revision.inspeccion.limitacion:
         faltan.append("revisar todo el contenido de la página")
@@ -260,6 +262,7 @@ class Ventana(QWidget):
         self.ajustes = ajustes if ajustes is not None else QSettings("QuimeraLink", "Escritorio")
         self.revision = None
         self.ocupado = False
+        self.evento = None
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
@@ -315,6 +318,10 @@ class Ventana(QWidget):
         caja.addWidget(self.barra)
         self.estado = etiqueta("", "estado")
         caja.addWidget(self.estado)
+        self.cancelar = QPushButton("Cancelar análisis")
+        self.cancelar.clicked.connect(self.cancelar_revision)
+        self.cancelar.hide()
+        caja.addWidget(self.cancelar, 0, Qt.AlignmentFlag.AlignRight)
         pagina.addWidget(hero)
 
         self.inicio = QWidget()
@@ -345,6 +352,10 @@ class Ventana(QWidget):
         self.host = etiqueta("", "muted")
         cab.addWidget(self.nivel)
         cab.addWidget(self.host)
+        self.identidad = etiqueta("", "muted")
+        self.cobertura = etiqueta("", "muted")
+        cab.addWidget(self.identidad)
+        cab.addWidget(self.cobertura)
         fila.addLayout(cab, 1)
         caja.addLayout(fila)
         accion, recomendacion = tarjeta("accion", 12)
@@ -398,7 +409,8 @@ class Ventana(QWidget):
             self.cambio_listas.emit()
             self._trabajo(lambda _: actualizar_listas(pendientes), self.listas_recibidas)
 
-    def listas_recibidas(self, resultados, error):
+    @Slot(object, object, str)
+    def listas_recibidas(self, evento, resultados, error):
         self.renovando_listas = False
         self.aviso_listas = error or "\n".join(f"{r.fuente.nombre} · {r.error}" for r in resultados if r.error)
         self.cambio_listas.emit()
@@ -521,21 +533,40 @@ class Ventana(QWidget):
             return
         self.inicio.hide()
         self.ocupado = True
+        self.evento = Event()
+        self.cancelar.setText("Cancelar análisis")
+        self.cancelar.show()
         self.barra.show()
         self.estado.setText("Iniciando la revisión…")
         self.entrada.setEnabled(False)
         self.analizar.setEnabled(False)
         self.config.setEnabled(False)
         self.analizar.setText("Analizando…")
-        self._trabajo(lambda progreso: analizar_completo(enlace, progreso), self.recibir)
+        self._trabajo(lambda progreso: analizar_completo(enlace, progreso), self.recibir, self.evento)
 
-    def _trabajo(self, operacion, recibir):
-        trabajo = Trabajo(operacion)
-        trabajo.avisos.progreso.connect(self.estado.setText, Qt.ConnectionType.QueuedConnection)
+    def cancelar_revision(self):
+        if self.ocupado:
+            self.evento.set()
+            self.terminar()
+            self.estado.setText("Captura cancelada." if self.revision else "Análisis cancelado.")
+            self.estado.show()
+            self.inicio.setVisible(self.revision is None)
+            self.entrada.setFocus()
+
+    @Slot(object, str)
+    def _progreso(self, evento, texto):
+        if evento is self.evento:
+            self.estado.setText(texto)
+
+    def _trabajo(self, operacion, recibir, evento=None):
+        trabajo = Trabajo(operacion, evento)
+        trabajo.avisos.progreso.connect(self._progreso, Qt.ConnectionType.QueuedConnection)
         trabajo.avisos.terminado.connect(recibir, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(trabajo)
 
     def terminar(self):
+        self.evento = None
+        self.cancelar.hide()
         self.ocupado = False
         self.barra.hide()
         self.entrada.setEnabled(True)
@@ -543,8 +574,10 @@ class Ventana(QWidget):
         self.config.setEnabled(True)
         self.analizar.setText("Analizar enlace")
 
-    @Slot(object, str)
-    def recibir(self, revision, error):
+    @Slot(object, object, str)
+    def recibir(self, evento, revision, error):
+        if evento is not self.evento:
+            return
         if error:
             self.terminar()
             self.inicio.show()
@@ -558,7 +591,10 @@ class Ventana(QWidget):
         self.nivel.setStyleSheet(f"color:{color};")
         destino = d.get("acortador", {}).get("dominio_alcanzado")
         self.host.setText(f"{d['dominio']} → {destino}" if destino else d["dominio"])
-        estimable = bool(d["puntos"]) or d["cobertura"] != "parcial" or d["nivel"] == NIVEL_OFICIAL
+        self.identidad.setText("Dominio reconocido · " + d["marca_oficial"] if d["marca_oficial"] else
+                               "Identidad sin confirmar en el catálogo")
+        self.cobertura.setText("Cobertura · " + d["cobertura"])
+        estimable = bool(d["puntos"]) or d["cobertura"] != "parcial"
         self.puntos.mostrar(d["puntos"], color, estimable)
         self.consejo.setText(d["recomendacion"])
         motivos = razones(revision)
@@ -576,7 +612,9 @@ class Ventana(QWidget):
             destino = revision.resultado.url_captura
             if destino:
                 self.estado.setText("Resultado listo. Preparando la captura opcional…")
-                self._trabajo(lambda _: imagen(destino), self.recibir_foto)
+                self.cancelar.setText("Cancelar captura")
+                evento = self.evento
+                self._trabajo(lambda _: imagen(destino, cancelacion=evento), self.recibir_foto, evento)
                 return
             self.nota_foto.setText("La captura requiere una dirección pública sin credenciales.")
             self.nota_foto.show()
@@ -591,8 +629,10 @@ class Ventana(QWidget):
             if inicio + min(self.panel.height(), 215) > barra.value() + alto:
                 barra.setValue(inicio - 12)
 
-    @Slot(object, str)
-    def recibir_foto(self, datos, error):
+    @Slot(object, object, str)
+    def recibir_foto(self, evento, datos, error):
+        if evento is not self.evento:
+            return
         foto = QPixmap()
         if datos and foto.loadFromData(datos, "PNG"):
             self.foto.setPixmap(foto.scaled(400, 195, Qt.AspectRatioMode.KeepAspectRatio,
@@ -608,7 +648,7 @@ class Ventana(QWidget):
     def mostrar_informe(self):
         revision = self.revision
         r, d = revision.resultado, revision.informe
-        lineas = [r.dominio, f"{d['nivel']} · {d['puntos']}/100 · Cobertura {d['cobertura']}",
+        lineas = [r.dominio, self.identidad.text(), f"{d['nivel']} · {d['puntos']}/100 · Cobertura {d['cobertura']}",
                   d["recomendacion"], "", "Señales y puntuación"]
         lineas.extend(f"+{regla['puntos']} · {regla['motivo']}" for regla in d["reglas"])
         lineas.extend(d["observaciones"] or ["Sin observaciones adicionales."])
@@ -635,7 +675,6 @@ class Ventana(QWidget):
         caja.addWidget(guardar, 0, Qt.AlignmentFlag.AlignRight)
         dialogo.resize(min(self.width(), 720), min(self.height(), 620))
         dialogo.exec()
-        self.cambio_listas.disconnect(refrescar)
         dialogo.deleteLater()
 
     def guardar(self):

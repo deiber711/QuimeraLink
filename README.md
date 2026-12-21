@@ -2,9 +2,9 @@
 
 Analiza enlaces sospechosos en Windows y consulta las señales que explican su nivel de riesgo. QuimeraLink reúne en un informe lo que encontró en la dirección, el dominio y la página.
 
-**[⬇ Descargar QuimeraLink.exe para Windows (v1.7)](https://github.com/deiber711/QuimeraLink/releases/download/v1.7/QuimeraLink.exe)**
+**[⬇ Descargar QuimeraLink.exe para Windows (v1.8)](https://github.com/deiber711/QuimeraLink/releases/download/v1.8/QuimeraLink.exe)**
 
-[Ver notas de la versión v1.7](https://github.com/deiber711/QuimeraLink/releases/tag/v1.7)
+[Ver notas de la versión v1.8](https://github.com/deiber711/QuimeraLink/releases/tag/v1.8)
 
 ## Primer análisis
 
@@ -12,6 +12,8 @@ Analiza enlaces sospechosos en Windows y consulta las señales que explican su n
 2. Pega el enlace en la aplicación y pulsa **Analizar enlace**.
 3. Revisa el nivel de riesgo, los motivos y las comprobaciones que quedaron pendientes.
 4. Abre **Ver informe detallado** para ver las URL y los estados HTTP del recorrido. El detector sigue hasta cinco saltos HTTP o meta refresh y analiza la página alcanzada. El JSON conserva los orígenes de los saltos y omite rutas y consultas.
+
+Puedes cancelar la revisión o la captura mientras se ejecutan. La interfaz queda disponible al instante. Una operación ya iniciada puede terminar en segundo plano.
 
 La captura de la página es opcional y se activa desde **Configuración → Incluir una captura de la página**.
 
@@ -27,13 +29,13 @@ La captura de la página es opcional y se activa desde **Configuración → Incl
 
 ## Cómo leer el resultado
 
-- El porcentaje muestra el **índice de riesgo observado**, calculado sobre 100 puntos. Su valor resume las señales detectadas. La probabilidad real de phishing aún requiere calibración con casos etiquetados. **Sospechosa** empieza en 40 puntos y **Alto riesgo** en 70.
-- Una página disponible del catálogo puede mostrar **Enlace oficial sin señales de peligro** y cero puntos aunque queden comprobaciones pendientes. En una página disponible fuera del catálogo, **Qué hacer** advierte que falta información para verificar si el enlace es engañoso cuando no se detectan indicios.
+- El **índice de riesgo observado** se expresa en puntos sobre 100. Su valor resume las señales detectadas. La probabilidad real de phishing aún requiere calibración con casos etiquetados. **Sospechosa** empieza en 40 puntos y **Alto riesgo** en 70.
+- La **identidad** indica si el dominio y el recorrido coinciden con referencias del catálogo. La **cobertura** indica si se completaron las comprobaciones aplicables. Sin indicios y con cobertura parcial, verás **Inconcluso** y el riesgo sin estimar. Una marca reconocida por sí sola no acredita el contenido de la página.
 
 ## Privacidad y alcance
 
 - **Conexiones.** El análisis de escritorio consulta DNS y RDAP y visita el enlace desde tu conexión. El sitio puede ver tu IP y recibir los identificadores incluidos en la dirección.
-- **Inspección.** La revisión completa compara los formularios del HTML inicial con los del documento principal después de cargar JavaScript en Chromium. Puede solicitar scripts y estilos públicos, y datos del mismo origen mediante GET. El informe muestra los formularios nuevos o modificados durante la observación. La captura de imagen sigue siendo opcional.
+- **Inspección.** La revisión completa conserva los indicios del HTML de las páginas intermedias. En la página final compara los formularios y los controles sensibles independientes del HTML inicial con los del documento principal después de cargar JavaScript en Chromium. Puede solicitar scripts y estilos públicos, y datos del mismo origen mediante GET. El informe muestra los formularios nuevos o modificados durante la observación. La captura de imagen sigue siendo opcional.
 - **Datos locales.** La comparación con las listas se hace en tu equipo. El resultado se mantiene en memoria y se guarda como JSON si eliges exportarlo.
 
 ## Desarrollo

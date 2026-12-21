@@ -21,7 +21,7 @@ def opciones_chromium():
     return {}
 
 
-def imagen(url, *, full_page=False, ancho=1200, alto=800, timeout_ms=45000, espera_ms=1200):
+def imagen(url, *, full_page=False, ancho=1200, alto=800, timeout_ms=45000, espera_ms=1200, cancelacion=None):
     from playwright.sync_api import sync_playwright
 
     url = analizar(url).url_captura
@@ -36,6 +36,8 @@ def imagen(url, *, full_page=False, ancho=1200, alto=800, timeout_ms=45000, espe
 
     def recurso(route):
         nonlocal presupuesto
+        if cancelacion is not None and cancelacion.is_set():
+            return route.abort()
         peticion = route.request
         u = urlsplit(peticion.url)
         if (u.scheme not in ("http", "https") or u.username is not None or u.port not in (None, 80, 443)

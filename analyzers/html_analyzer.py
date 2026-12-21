@@ -14,6 +14,7 @@ class Formulario:
     datos_financieros: bool = False
     destinos_botones: tuple[str | None, ...] = ()
     codigo_un_solo_uso: bool = False
+    independiente: bool = False
 
     @property
     def sensible(self):
@@ -166,5 +167,11 @@ class FormulariosHTML:
             tipos = categorias[indice]
             resultado.append(Formulario(principal, 'password' in tipos, 'finanzas' in tipos, tuple(opciones),
                                         codigo_un_solo_uso='otp' in tipos))
+        # Los controles sin propietario carecen de un receptor HTML declarado.
+        tipos = categorias[None]
+        if tipos & {'password', 'otp', 'finanzas'}:
+            resultado.append(Formulario(None, 'password' in tipos, 'finanzas' in tipos,
+                                        codigo_un_solo_uso='otp' in tipos, independiente=True))
+            huellas.append(sha256(repr(sorted(controles[None])).encode('utf-8', errors='replace')).digest())
         self.huellas = tuple(huellas)
         return tuple(resultado)

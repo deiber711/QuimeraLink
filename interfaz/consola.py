@@ -69,6 +69,8 @@ def main() -> int:
 
 def _imprimir(resultado, inspeccion, informe):
     print(f"{informe['nivel']} · {informe['puntos']}/100 · Cobertura {informe['cobertura']}")
+    if informe["marca_oficial"]:
+        print("Dominio reconocido ·", informe["marca_oficial"])
     if acortador := informe.get("acortador"):
         print(f"Enlace acortado · {resultado.dominio}")
         if destino := acortador["dominio_alcanzado"]:

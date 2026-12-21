@@ -8,8 +8,7 @@ from motor.dominios import dominio_registrable
 from motor.inspeccion import Inspeccion, destino_final, acceso_documentado, evidencias_redirecciones
 
 
-VERSION_REGLAS = 14
-NIVEL_OFICIAL = "Enlace oficial sin señales de peligro"
+VERSION_REGLAS = 15
 UMBRALES = (40, 70)
 PESOS_URL = {
     "usuario_url": 15, "dominio_incrustado": 12, "dominio_ruta": 8,
@@ -106,8 +105,13 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
     descenso = False
     js = inspeccion.javascript if inspeccion else None
     if inspeccion:
+        muestras = []
         observaciones.extend(evidencias_redirecciones(inspeccion.pasos))
         for indice, paso in enumerate(inspeccion.pasos):
+            if doc := paso.intermedia:
+                muestras.append((paso.origen, doc, marca_final and not similitud_sola))
+                if js and doc.tiene_javascript:
+                    limitaciones.append(("B", f"{paso.origen} · Solo se analizó el HTML inicial de la página intermedia."))
             indicadores.update(paso.indicadores_url)
             if paso.origen_redireccion:
                 if "acortador" in paso.indicadores_url:
@@ -120,28 +124,33 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
                     similitud_sola = paso.marca_solo_similitud
                 if paso.reputacion_destino is not None:
                     consultas.append((urlsplit(paso.origen_redireccion).hostname, paso.reputacion_destino))
-        muestras = [(inspeccion.formularios, inspeccion.senales_contenido, inspeccion.afirmaciones_marca)]
-        if js and js.formularios is not None:
-            muestras.append((js.formularios, js.senales_contenido, js.afirmaciones_marca))
+        if inspeccion.pasos:
+            origen = inspeccion.pasos[-1].origen
+            muestras.append((origen, inspeccion, marca_final and not similitud_sola))
+            if js and js.formularios is not None:
+                muestras.append((origen, js, marca_final and not similitud_sola))
         if js and js.limitacion:
             limitaciones.append(("B", "JavaScript · " + js.limitacion))
         if inspeccion.limitacion:
             limitaciones.append(("B", inspeccion.limitacion))
-        for formularios, senales, afirmaciones in muestras:
+        for origen, muestra, marca_contextual in muestras:
+            formularios = muestra.formularios
+            senales, afirmaciones = muestra.senales_contenido, muestra.afirmaciones_marca
             marca_observada |= bool(senales or afirmaciones)
             if afirmaciones:
                 identidad_ajena = identidad_ajena or afirmaciones[0]
             observaciones.extend(("B", senal) for senal in senales)
             if not formularios or not inspeccion.pasos:
                 continue
-            origen = inspeccion.pasos[-1].origen
-            marca_con_contexto = (marca_final and not similitud_sola) or bool(senales or afirmaciones)
+            marca_con_contexto = marca_contextual or bool(senales or afirmaciones)
             reglas_formularios.update(_reglas_formularios(origen, formularios, marca_con_contexto))
             for f in formularios:
                 if f.sensible:
                     receptores = (f.origen, *f.destinos_botones)
                     if None in receptores:
-                        limitaciones.append(("B", "Destino de formulario sensible sin identificar."))
+                        motivo = ("Control sensible sin formulario ni destino declarado." if f.independiente
+                                  else "Destino de formulario sensible sin identificar.")
+                        limitaciones.append(("B", motivo))
                     if any(o and o != origen and not acceso_documentado(urlsplit(origen), urlsplit(o))
                            for o in receptores):
                         observaciones.append(("B", "Un formulario sensible declara otro origen de envío."))
@@ -152,7 +161,10 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
                                 fecha_lista=e.fecha_lista.isoformat() if e.fecha_lista else None,
                                 fecha_indicador=e.fecha_indicador.isoformat() if e.fecha_indicador else None))
         disponibles = {e.fuente for e in rep.evidencias if e.vigente and e.estado in ("observado", "ausente")}
+        excluidas = {e.fuente for e in rep.evidencias if e.estado == "no_aplicable"}
         for fuente in FUENTES:
+            if fuente in excluidas:
+                continue
             if fuente not in disponibles:
                 limitaciones.append(("A", f"{host} · {fuente.nombre} sin comprobación vigente."))
     if any(rep.puntos_sugeridos for _, rep in consultas):
@@ -208,6 +220,11 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
         html = dict(origen=ultimo.origen,
                     formularios_con_codigo_un_solo_uso=sum(f.codigo_un_solo_uso for f in inspeccion.formularios),
                     origen_meta_refresh=ultimo.origen_redireccion if ultimo.redireccion_html else None)
+        if any(f.independiente for f in inspeccion.formularios):
+            html["controles_independientes"] = [
+                nombre for nombre, atributo in (("contraseña", "tiene_password"), ("otp", "codigo_un_solo_uso"),
+                                                ("datos financieros", "datos_financieros"))
+                if any(f.independiente and getattr(f, atributo) for f in inspeccion.formularios)]
     return dict(reglas=[dict(id=i, puntos=PESOS[i], motivo=m) for i, m in reglas], html=html,
                 javascript=js.resumen() if js else None,
                 observaciones=observaciones, limitaciones=limitaciones, reputacion=fuentes,
@@ -238,8 +255,6 @@ def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None
         nivel = "Sospechosa"
     elif puntos or observaciones:
         nivel = "Precaución"
-    elif modo == "C" and evidencia.get("marca_oficial"):
-        nivel = NIVEL_OFICIAL
     elif limitaciones:
         nivel = "Inconcluso"
     else:
@@ -260,13 +275,15 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, 
         recomendacion = "El destino final sigue sin confirmar. Pide el enlace completo antes de abrirlo o ingresar datos."
     elif decision["reglas"] or decision["observaciones"]:
         recomendacion = "Evita ingresar datos y abre el servicio por un canal oficial."
-    elif decision["nivel"] == NIVEL_OFICIAL:
-        recomendacion = f"Puedes continuar. El enlace coincide con una dirección oficial de {evidencia['marca_oficial']}."
+    elif evidencia.get("marca_oficial") and not decision["limitaciones"]:
+        recomendacion = "El dominio figura en el catálogo. Verifica el contenido antes de introducir datos."
+    elif evidencia.get("marca_oficial"):
+        recomendacion = "El dominio coincide con el catálogo, pero faltan comprobaciones. Verifica el destino antes de ingresar datos."
     elif evidencia.get("pagina_disponible"):
         recomendacion = "Ten cuidado. No hay información suficiente para verificar si el enlace es engañoso."
     else:
         recomendacion = "Verifica el destino antes de ingresar datos."
-    informe = dict(version_reglas=VERSION_REGLAS, dominio=resultado.dominio,
+    informe = dict(marca_oficial=evidencia.get("marca_oficial"), version_reglas=VERSION_REGLAS, dominio=resultado.dominio,
                    puntos=decision["puntos"], nivel=decision["nivel"], cobertura=decision["cobertura"],
                    disponibilidad=evidencia["disponibilidad"], dns_rdap_solicitado=evidencia["dns_rdap_solicitado"],
                    inspeccion_solicitada=evidencia["inspeccion_solicitada"], dns_rdap=evidencia["dns_rdap"],
@@ -281,6 +298,16 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, 
             for p in inspeccion.pasos
         ]
         informe["origen_final"] = inspeccion.pasos[-1].origen if destino_final(inspeccion) else None
+    if inspeccion:
+        for indice, paso in enumerate(inspeccion.pasos):
+            if doc := paso.intermedia:
+                informe.setdefault("paginas_intermedias", []).append(dict(
+                    paso=indice + 1, origen=paso.origen, tiene_scripts=doc.tiene_javascript,
+                    solicita_password=any(f.tiene_password for f in doc.formularios),
+                    solicita_otp=any(f.codigo_un_solo_uso for f in doc.formularios),
+                    solicita_datos_financieros=any(f.datos_financieros for f in doc.formularios),
+                    controles_independientes=any(f.independiente for f in doc.formularios),
+                    indicios_marca=bool(doc.senales_contenido or doc.afirmaciones_marca)))
     if acortador:
         informe["acortador"] = acortador
     return informe

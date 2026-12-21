@@ -1,5 +1,6 @@
 """Observación pasiva del documento principal durante su carga inicial."""
 import asyncio
+from concurrent.futures import CancelledError
 from http.client import HTTPException
 import ssl
 from time import monotonic
@@ -64,7 +65,7 @@ async def _observar(p, url, cuerpo, cabeceras, al_conectar, espera):
                 recursos += 1
                 async with turnos:
                     datos = await asyncio.to_thread(_descargar, solicitud.url, tls, min(limite, monotonic() + 4), al_conectar)
-            except (ValueError, OSError, HTTPException, ErrorNavegador):
+            except (ValueError, OSError, HTTPException, ErrorNavegador, CancelledError):
                 if tipo in ("script", "stylesheet", "xhr", "fetch", "document"):
                     parciales.add(PARCIAL)
                 await route.abort()

@@ -60,7 +60,10 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
         contenido.append(dialogo.findChild(QTextEdit).toPlainText())
         dialogo.accept()
     QTimer.singleShot(0, leer_detalle)
+    errores = []
+    monkeypatch.setattr("sys.excepthook", lambda *args: errores.append(args))
     ventana.detalle.click()
+    assert not errores
     assert "PhishTank" in contenido[0] and "token=privado" in contenido[0]
     ruta = tmp_path / "dictamen.json"
     monkeypatch.setattr("interfaz.escritorio.QFileDialog.getSaveFileName", lambda *_: (str(ruta), ""))
@@ -78,11 +81,11 @@ def test_entrada_invalida_y_visita_bloqueada(ventana):
         solicitudes.assert_not_called()
     assert ventana.revision.inspeccion.limitacion
     assert ventana.puntos.valor == 15 and ventana.pendiente.text()
-    assert "15 %" in ventana.puntos.accessibleName()
+    assert "15 sobre 100" in ventana.puntos.accessibleName()
 
 
 @pytest.mark.parametrize(("host", "titulo", "consejo", "estimable"), [
-    ("www.tiktok.com", "Enlace oficial sin señales de peligro", "dirección oficial de TikTok", True),
+    ("www.tiktok.com", "Falta información para decidir", "faltan comprobaciones", False),
     ("portal.example", "Falta información para decidir", "Ten cuidado. No hay información suficiente", False),
 ])
 def test_pagina_disponible_con_javascript_pendiente(ventana, monkeypatch, host, titulo, consejo, estimable):
@@ -94,6 +97,8 @@ def test_pagina_disponible_con_javascript_pendiente(ventana, monkeypatch, host, 
     with simular(html(b"<title>Inicio</title><script></script>")):
         analizar(ventana, f"https://{host}/")
 
+    assert "parcial" in ventana.cobertura.text()
+    assert ("TikTok" in ventana.identidad.text()) == (host == "www.tiktok.com")
     assert ventana.nivel.text() == titulo
     assert consejo in ventana.consejo.text()
     assert ventana.puntos.valor == 0 and ventana.puntos.estimable == estimable
@@ -174,7 +179,7 @@ def test_captura_configurable_y_fallo_independiente(ventana, monkeypatch):
     QTimer.singleShot(0, activar)
     ventana.config.click()
     llamadas = []
-    def fallar(url):
+    def fallar(url, *, cancelacion):
         llamadas.append(url)
         raise OSError
     monkeypatch.setattr("interfaz.escritorio.imagen", fallar)
@@ -231,3 +236,76 @@ def test_resultado_visible_en_ventana_compacta(ventana):
     QApplication.processEvents()
     assert ventana.scroll.verticalScrollBar().value() > 0
     assert ventana.scroll.horizontalScrollBar().maximum() == 0
+
+
+def test_cancelar_y_descartar_eventos_atrasados(ventana, monkeypatch):
+    from threading import Event
+    from PySide6.QtCore import QThreadPool
+
+    inicio, liberar = Event(), Event()
+    original = revision.analizar_completo
+
+    def lento(enlace, progreso):
+        if "primero" in enlace:
+            inicio.set()
+            liberar.wait(5)
+            progreso("Obsoleto")
+            raise ValueError("Error obsoleto")
+        return original(enlace, progreso)
+
+    monkeypatch.setattr("interfaz.escritorio.analizar_completo", lento)
+    ventana.entrada.setText("https://primero.example")
+    ventana.analizar.click()
+    try:
+        assert inicio.wait(2)
+        ventana.cancelar.click()
+        assert not ventana.ocupado and ventana.entrada.isEnabled()
+        assert "cancelado" in ventana.estado.text()
+    finally:
+        liberar.set()
+    with simular(html(b"<input type=password>")):
+        analizar(ventana, "https://nequi-premios.example")
+    assert QThreadPool.globalInstance().waitForDone(3000)
+    QApplication.processEvents()
+    assert ventana.revision.informe["puntos"] == 55
+    assert ventana.estado.isHidden() and ventana.cancelar.isHidden()
+
+
+def test_cancelacion_detiene_siguientes_etapas(monkeypatch):
+    from concurrent.futures import CancelledError
+    from threading import Event
+    from motor.cancelacion import trabajo
+
+    evento = Event()
+    monkeypatch.setattr(revision, "inspeccionar", lambda *_a, **_k: pytest.fail("Visita inesperada"))
+    with trabajo(evento), pytest.raises(CancelledError):
+        revision.analizar_completo("https://portal.example", lambda mensaje: evento.set())
+
+
+def test_cancelar_captura_conserva_dictamen(ventana, monkeypatch):
+    from threading import Event
+    from PySide6.QtCore import QThreadPool
+
+    inicio = Event()
+
+    def captura(url, *, cancelacion):
+        inicio.set()
+        cancelacion.wait(5)
+        return b""
+
+    monkeypatch.setattr("interfaz.escritorio.imagen", captura)
+    ventana.ajustes.setValue("captura", True)
+    ventana.entrada.setText("https://portal.example")
+    with simular(html(b"<title>Inicio</title>")):
+        ventana.analizar.click()
+        limite = monotonic() + 5
+        while not inicio.is_set() and monotonic() < limite:
+            QApplication.processEvents()
+            sleep(0.01)
+        assert inicio.is_set()
+        ventana.cancelar.click()
+        assert QThreadPool.globalInstance().waitForDone(3000)
+        QApplication.processEvents()
+        assert ventana.panel.isVisible() and ventana.revision
+        assert ventana.estado.text() == "Captura cancelada."
+        assert ventana.nota_foto.isHidden() and not ventana.ocupado

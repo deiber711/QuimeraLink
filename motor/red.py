@@ -10,6 +10,9 @@ from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
 
+from motor.cancelacion import comprobar
+
+
 class DestinoNoPublico(ValueError):
     pass
 
@@ -86,9 +89,11 @@ def _interrumpir(canal):
 @contextmanager
 def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, al_conectar=None,
                       al_validar_tls=None):
+    comprobar()
     partes = urlsplit(url)
     puerto = partes.port or (443 if partes.scheme == 'https' else 80)
     ip = resolver(partes.hostname, puerto, timeout=min(5, plazo_restante(limite)))
+    comprobar()
     familia = socket.AF_INET6 if ':' in ip else socket.AF_INET
     with socket.socket(familia, socket.SOCK_STREAM) as tcp:
         # La conexión usa la IP validada y TLS verifica el nombre de la URL.

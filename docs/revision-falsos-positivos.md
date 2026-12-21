@@ -1,6 +1,22 @@
 # Revisión de falsos positivos
 
-29 de noviembre de 2026 · Reglas v5 de QuimeraLink
+## Versión 1.8 · Comparación de reglas v14 y v15
+
+Ejecuta `python -m evaluacion.comparar_html` desde la raíz con las dependencias de desarrollo. El ensayo usa respuestas simuladas en memoria, sin reputación ni visitas web. El umbral de alerta es 40. Se utilizaron cinco marcas en ocho escenarios por marca.
+
+| Escenario | Alertas v14 | Alertas v15 |
+| --- | ---: | ---: |
+| Indicios de marca y contraseña en formulario | 5/5 | 5/5 |
+| Indicios de marca y contraseña independiente | 0/5 | 5/5 |
+| Contraseña en página con indicios de marca antes de una redirección HTML | 0/5 | 5/5 |
+| Indicios de marca y OTP independiente | 0/5 | 5/5 |
+| Controles sin marca, inertes, de contexto separado y editoriales | 0/20 | 0/20 |
+
+Las dos versiones produjeron la misma distribución en las primeras 1.000 raíces HTTPS de Tranco 947L2 con el análisis local de URL y marca. Se obtuvieron 989 resultados de cero puntos, cuatro de tres puntos y siete de 35. Ninguno alcanzó 40. Se excluyeron las consultas de reputación y las visitas.
+
+Los escenarios están diseñados para comprobar las correcciones. Algunas entradas de control se repiten y las raíces de Tranco carecen de etiquetas verificadas. Estos resultados no estiman el rendimiento en campañas reales.
+
+## 29 de noviembre de 2026 · Reglas v5 de QuimeraLink
 
 Una alerta positiva del dictamen comienza en 40 puntos («Sospechosa»). «Alto riesgo» comienza en 70. También se revisaron avisos por debajo de 40 porque pueden inducir a abandonar un sitio legítimo. «Inconcluso» se contabiliza por separado.
 

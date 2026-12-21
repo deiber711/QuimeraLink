@@ -120,6 +120,7 @@ def capturar_caso(caso, ruta_cache, corte):
         inspeccion=dict(estado="limitada" if inspeccion.limitacion or (
                             inspeccion.javascript and inspeccion.javascript.limitacion) else "completa",
                         javascript=revision.informe.get("javascript"),
+                        paginas_intermedias=revision.informe.get("paginas_intermedias", []),
                         pasos=pasos, ultimo_paso=pasos[-1] if pasos else None,
                         dominios_contactados=inspeccion.dominios_contactados, limitacion=inspeccion.limitacion,
                         fallo_acceso=inspeccion.fallo_acceso, senales_contenido=inspeccion.senales_contenido,

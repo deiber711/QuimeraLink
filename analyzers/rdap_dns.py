@@ -12,6 +12,7 @@ from typing import Literal
 from unicodedata import category
 from urllib.parse import urlencode, urljoin, urlsplit
 
+from motor.cancelacion import comprobar
 from analyzers.url_analyzer import ResultadoURL, analizar_url
 from motor.dominios import DATOS, normalizar_dominio, separar_dominio
 from motor.red import DestinoNoPublico, estado_error_dns, plazo_restante, resolver_publico, solicitar_publico
@@ -331,7 +332,9 @@ def analizar_dns_rdap(url: ResultadoURL | str) -> ResultadoDominio:
         motivo = 'No se pudo iniciar la validación de certificados TLS.'
         return ResultadoDominio(ahora, ResultadoDNS(host, 'error', motivo),
                                 ResultadoRDAP(registrable, 'error', motivo), plataforma)
-    return ResultadoDominio(ahora, _consultar_dns(host, tls), _consultar_rdap(registrable, tls, ahora), plataforma)
+    dns = _consultar_dns(host, tls)
+    comprobar()
+    return ResultadoDominio(ahora, dns, _consultar_rdap(registrable, tls, ahora), plataforma)
 
 
 def lineas_dns_rdap(resultado: ResultadoDominio) -> tuple[str, ...]:

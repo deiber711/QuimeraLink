@@ -15,6 +15,7 @@ from typing import Literal
 import unicodedata
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
+from motor.cancelacion import comprobar
 from motor.analisis import analizar
 from analyzers.brand_analyzer import (
     cliente_de_proveedor, es_opcion_de_proveedor, misma_entidad, senales_identidad_oficial, senales_marcas_en_pagina,
@@ -59,6 +60,7 @@ class PasoHTTP:
     marca_solo_similitud: bool = False
     refuerzo_marca_destino: str | None = None
     url_visitada: str | None = field(default=None, repr=False)
+    intermedia: "DocumentoHTML | None" = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,7 @@ class _Pagina(HTMLParser):
                 self._presupuesto_texto -= len(fragmento)
 
     def senales_contenido(self, url, titulo, formularios):
-        if self._campo_personal or self.formularios.solicita_datos or any(f.codigo_un_solo_uso for f in formularios):
+        if self._campo_personal or self.formularios.solicita_datos or any(f.sensible for f in formularios):
             partes = urlsplit(url)
             return tuple(senales_marcas_en_pagina(
                 partes.hostname, _registrable(partes.hostname), titulo, ' '.join(self._texto),
@@ -421,6 +423,7 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
 
     opciones = {'al_validar_tls': guardar_certificado} if capturar_tls else {}
     while destino not in visitados:
+        comprobar()
         visitados.add(destino)
         origen_actual = _origen(destino)
         pasos.append(PasoHTTP(origen_actual, None, url_visitada=destino if seguir_meta else None))
@@ -489,6 +492,10 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
                     break
                 try:
                     destino = _url_http(analisis_siguiente)
+                    if es_html and destino not in visitados:
+                        # Solo guardar al avanzar. La última muestra se conserva en Inspeccion.
+                        pasos[-1] = replace(pasos[-1], intermedia=replace(
+                            documento, titulo=None, url_refresh=None, huellas=()))
                 except ValueError:
                     limitacion = 'Se bloqueó una redirección hacia una dirección no admitida.'
                     break
@@ -505,6 +512,7 @@ def inspeccionar(url: str, *, consultar_reputacion=None, capturar_tls=False, jav
             break
     else:
         limitacion = 'Se detectó un ciclo de redirecciones.'
+    comprobar()
     if muestra:
         observacion_js = _observar_javascript(*muestra, contactados.setdefault)
     return Inspeccion(tuple(pasos), titulo, formularios, limitacion, senales_contenido, tuple(contactados),
@@ -596,6 +604,15 @@ def describir(resultado: Inspeccion, *, urls_completas=False) -> str:
     if resultado.pasos and resultado.pasos[-1].origen_redireccion and not resultado.pasos[-1].redireccion_html:
         lineas.append(f'Destino anunciado por la última redirección · {resultado.pasos[-1].origen_redireccion}')
 
+    for paso in resultado.pasos:
+        if paso.intermedia:
+            doc = paso.intermedia
+            lineas.append(f'Página intermedia · {paso.origen} · HTML inicial')
+            lineas.extend(doc.senales_contenido + doc.afirmaciones_marca)
+            for campo, nombre in (('tiene_password', 'contraseña'), ('codigo_un_solo_uso', 'código de un solo uso'),
+                                  ('datos_financieros', 'datos financieros')):
+                if any(getattr(f, campo) for f in doc.formularios):
+                    lineas.append(f'• Solicita {nombre}')
     respuestas = [paso for paso in resultado.pasos if paso.estado is not None]
     ultimo = respuestas[-1] if respuestas else None
     if ultimo and not urls_completas:
@@ -634,6 +651,8 @@ def describir(resultado: Inspeccion, *, urls_completas=False) -> str:
             if formulario.codigo_un_solo_uso:
                 campos.append('código de un solo uso')
             etiqueta = 'con ' + ' y '.join(campos) if campos else 'sin campos sensibles detectados'
+            if formulario.independiente:
+                etiqueta = 'grupo de controles independientes ' + etiqueta
             destino = formulario.origen or 'sin destino HTTP o HTTPS identificable'
             lineas.append(f'• {grupos[formulario]} {etiqueta} · {destino}')
             for opcion in formulario.destinos_botones[:8]:
@@ -659,6 +678,8 @@ def describir(resultado: Inspeccion, *, urls_completas=False) -> str:
             for f, cantidad in Counter(js.nuevos_o_modificados).most_common(8):
                 campos = [nombre for activo, nombre in ((f.tiene_password, 'contraseña'),
                           (f.codigo_un_solo_uso, 'código de un solo uso'), (f.datos_financieros, 'datos financieros')) if activo]
+                if f.independiente:
+                    campos.append('controles independientes')
                 destinos = ', '.join(o or 'desconocido' for o in (f.origen, *f.destinos_botones)[:8])
                 lineas.append(f'• {cantidad} · {", ".join(campos) or "sin campos sensibles detectados"} · {destinos}')
             senales.extend(js.senales_contenido)

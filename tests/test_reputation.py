@@ -73,7 +73,7 @@ def test_dominio_y_subdominio_sin_ampliar_a_padres_o_vecinos():
         assert "alerta.xn--caf-dma.test" in evidencia.explicacion
     for host in ("café.test", "noalerta.café.test", "alerta.café.test.ejemplo.test", "vecino.café.test"):
         assert rep.analizar_reputacion(host).evidencias[1].estado == "ausente"
-    assert rep.analizar_reputacion("https://192.0.2.1").evidencias[1].estado == "desconocido"
+    assert rep.analizar_reputacion("https://192.0.2.1").evidencias[1].estado == "no_aplicable"
 
 
 def test_coincidencia_fuerte_unica_y_marca_conservada():
@@ -138,7 +138,7 @@ def test_phishtank_omite_registros_inactivos_y_credenciales(cache_local):
     for url in ("otra.example", "caida.example"):
         assert rep.analizar_reputacion(url).evidencias[0].estado == "ausente"
     url_con_credenciales = URL.replace("https://", "https://usuario:clave@")
-    assert rep.analizar_reputacion(url_con_credenciales).evidencias[0].estado == "desconocido"
+    assert rep.analizar_reputacion(url_con_credenciales).evidencias[0].estado == "no_aplicable"
     with closing(sqlite3.connect(cache_local)) as conexion:
         (valor,) = conexion.execute("SELECT valor FROM indicadores").fetchone()
     assert valor == rep._huella(URL)

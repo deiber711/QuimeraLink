@@ -16,6 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from motor.cancelacion import comprobar
 from analyzers.url_analyzer import ResultadoURL, analizar_url
 from motor.dominios import normalizar_dominio
 
@@ -37,7 +38,7 @@ MAX_DESCARGA = 32 * 1024 * 1024
 @dataclass(frozen=True)
 class EvidenciaReputacion:
     fuente: Fuente
-    estado: Literal["observado", "ausente", "desconocido", "error"]
+    estado: Literal["observado", "ausente", "desconocido", "error", "no_aplicable"]
     fecha_consulta: datetime = field(compare=False)
     fecha_lista: datetime | None = None
     fecha_indicador: datetime | None = None
@@ -90,12 +91,16 @@ def fuentes_aplicables(url):
     return tuple(fuente for fuente in FUENTES if _candidatos(url, fuente))
 
 
+def _no_aplicable(fuente, ahora):
+    mensaje = ("No aplicable a direcciones con credenciales." if fuente == PHISHTANK else
+               "No aplicable a direcciones IP.")
+    return EvidenciaReputacion(fuente, "no_aplicable", ahora, explicacion=mensaje)
+
+
 def _consultar(conexion, url, fuente, ahora, *, congelada=False):
     candidatos = _candidatos(url, fuente)
     if not candidatos:
-        mensaje = ("La URL contiene credenciales incrustadas." if fuente == PHISHTANK else
-                   "La lista cubre nombres de dominio.")
-        return EvidenciaReputacion(fuente, "desconocido", ahora, explicacion=mensaje)
+        return _no_aplicable(fuente, ahora)
     parametros = ",".join("?" for _ in candidatos)
     fila = conexion.execute(f"""
         SELECT l.fecha_lista, i.valor, i.fecha_indicador{', l.descarga' if congelada else ''} FROM listas AS l
@@ -163,12 +168,20 @@ def analizar_reputacion(url: ResultadoURL | str) -> ResultadoReputacion:
 def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, congelada=False) -> ResultadoReputacion:
     if isinstance(url, str):
         url = analizar_url(url)
+    aplicables = fuentes_aplicables(url)
+
+    def sin_acceso(error):
+        return ResultadoReputacion(tuple(
+            error(f, ahora) if f in aplicables else _no_aplicable(f, ahora)
+            for f in FUENTES
+        ))
+
     try:
         ruta.stat()
     except FileNotFoundError:
-        return ResultadoReputacion(tuple(_sin_lista(fuente, ahora) for fuente in FUENTES))
+        return sin_acceso(_sin_lista)
     except OSError:
-        return _error_local(ahora)
+        return sin_acceso(_error_fuente)
     try:
         modo = "?mode=ro&immutable=1" if congelada else "?mode=ro"
         with closing(sqlite3.connect(ruta.resolve().as_uri() + modo, uri=True, timeout=0.2)) as conexion:
@@ -181,11 +194,7 @@ def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, con
                     evidencias.append(_error_fuente(fuente, ahora))
             return ResultadoReputacion(tuple(evidencias))
     except (OSError, sqlite3.Error):
-        return _error_local(ahora)
-
-
-def _error_local(ahora):
-    return ResultadoReputacion(tuple(_error_fuente(fuente, ahora) for fuente in FUENTES))
+        return sin_acceso(_error_fuente)
 
 
 def _error_fuente(fuente, ahora):
@@ -314,6 +323,7 @@ def actualizar_listas(fuentes=FUENTES) -> tuple[Actualizacion, ...]:
     resultados = []
     for fuente in fuentes:
         try:
+            comprobar()
             cantidad = _guardar(fuente, *_descargar(fuente))
         except HTTPError as exc:
             codigo = exc.code

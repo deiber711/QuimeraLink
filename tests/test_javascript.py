@@ -85,3 +85,18 @@ def test_cambio_de_ruta_y_formularios_identicos_con_datos_del_mismo_origen(monke
     assert len(inspeccion.javascript.formularios) == 3
     assert len(inspeccion.javascript.nuevos_o_modificados) == 1
     assert "/despues" not in json.dumps(inspeccion.javascript.resumen())
+
+
+def test_render_real_controles_independientes(monkeypatch, tmp_path):
+    monkeypatch.setattr(reputation, "_base_local", lambda: tmp_path / "listas.sqlite3")
+    url = "https://nequi-premios.example"
+    pagina = b"""<body><script>
+        document.body.insertAdjacentHTML('beforeend', '<input autocomplete="one-time-code"><input name="cvv">')
+    </script></body>"""
+    with simular(html(pagina)):
+        inspeccion = inspeccionar(url, javascript=True)
+    informe = generar_informe(analizar(url), inspeccion)
+    assert informe["puntos"] == 55
+    campo, = informe["javascript"]["nuevos_o_modificados"]
+    assert campo["independiente"] and campo["codigo_un_solo_uso"] and campo["datos_financieros"]
+    assert campo["origen"] is None

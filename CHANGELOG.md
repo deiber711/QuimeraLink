@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## v1.8
+
+- El resultado separa el riesgo en puntos sobre 100, la identidad del dominio y la cobertura. Si faltan comprobaciones y no hay indicios, el dictamen es «Inconcluso», incluso en dominios reconocidos.
+- Las reglas v15 detectan controles sensibles independientes y conservan la evidencia del HTML intermedio sin repetir puntos ni mezclar marcas y credenciales de páginas distintas.
+- El escritorio permite cancelar el análisis y la captura opcional. Una operación de red en curso puede tardar en terminar.
+- Las listas que no cubren una dirección aparecen como «no aplicable». Se corrige un error al cerrar el informe detallado.
+- El JSON añade `marca_oficial`, el estado `no_aplicable` y, cuando corresponda, `paginas_intermedias` y `html.controles_independientes`. Se retira el nivel «Enlace oficial sin señales de peligro».
+
 ## v1.7
 
 - La inspección sigue redirecciones HTTP y `meta refresh`, muestra el dominio alcanzado al abrir un enlace acortado y consulta DNS/RDAP para el destino final cuando está disponible.

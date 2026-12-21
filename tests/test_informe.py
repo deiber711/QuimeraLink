@@ -11,7 +11,7 @@ from motor.analisis import analizar
 from analyzers import reputation as rep
 from analyzers.rdap_dns import ResultadoDNS, ResultadoDominio, ResultadoRDAP
 from motor.dominios import DATOS, separar_dominio
-from motor.informe import NIVEL_OFICIAL, dictaminar, generar_informe, recoger_evidencia
+from motor.informe import dictaminar, generar_informe, recoger_evidencia
 from motor.inspeccion import analizar_html, describir, inspeccionar
 from main import main
 from tests.test_inspeccion import html, redireccion, respuesta, simular
@@ -99,8 +99,8 @@ def test_disponibilidad_no_oculta_la_alerta_de_reputacion():
 
 
 @pytest.mark.parametrize(("host", "nivel"), [
-    ("www.tiktok.com", NIVEL_OFICIAL),
-    ("account.apple.com", NIVEL_OFICIAL),
+    ("www.tiktok.com", "Sin indicadores detectados"),
+    ("account.apple.com", "Sin indicadores detectados"),
     ("cliente.okta.com", "Sin indicadores detectados"),
     ("portal.example", "Sin indicadores detectados"),
 ])
@@ -113,11 +113,11 @@ def test_pagina_disponible_sin_indicios_distingue_las_referencias_oficiales(host
 
     assert informe["nivel"] == nivel and informe["puntos"] == 0
     assert not informe["limitaciones"]
-    assert informe["recomendacion"].startswith("Puedes continuar." if nivel == NIVEL_OFICIAL else "Ten cuidado.")
+    assert informe["recomendacion"].startswith("El dominio figura" if host in ("www.tiktok.com", "account.apple.com") else "Ten cuidado.")
 
 
 @pytest.mark.parametrize(("destino", "nivel"), [
-    ("https://www.tiktok.com/", NIVEL_OFICIAL),
+    ("https://www.tiktok.com/", "Inconcluso"),
     ("https://portal.example/", "Precaución"),
 ])
 def test_referencia_oficial_considera_el_destino_de_la_redireccion(destino, nivel):
@@ -371,7 +371,7 @@ def test_redireccion_de_acceso_documentada_no_sube_el_nivel():
     with simular(redireccion("https://secure.login.gov"), html(b"<form><input type=password></form>")):
         inspeccion = inspeccionar("https://www.ssa.gov")
     informe = generar_informe(analizar("www.ssa.gov"), inspeccion)
-    assert informe["nivel"] == NIVEL_OFICIAL
+    assert informe["nivel"] == "Sin indicadores detectados"
     assert "secure.login.gov" in describir(inspeccion)
 
 
@@ -433,7 +433,7 @@ def test_codigo_legitimo_y_campos_inertes():
         inspeccion = inspeccionar("https://www.nequi.com.co")
     assert [f.codigo_un_solo_uso for f in inspeccion.formularios] == [True, False]
     informe = generar_informe(analizar("www.nequi.com.co"), inspeccion)
-    assert informe["nivel"] == NIVEL_OFICIAL
+    assert informe["nivel"] == "Sin indicadores detectados"
 
 
 @pytest.mark.parametrize("contenido,esperado", [
@@ -528,3 +528,50 @@ def test_recorrido_mixto_analiza_pagina_final():
     assert "/privado" in describir(inspeccion, urls_completas=True)
     assert "/privado" not in json.dumps(informe)
     assert informe["nivel"] == "Alto riesgo"
+
+
+def test_matriz_html_reglas_15():
+    from evaluacion.comparar_html import medir
+    casos = medir()
+    assert len(casos) == 8
+    for grupo, valores in casos.items():
+        assert len(valores) == 5
+        if grupo.startswith("control"):
+            assert max(valores) < 40
+        else:
+            assert valores == [55] * 5
+
+
+def test_intermedias_sin_duplicar_y_sin_rutas():
+    enlace = "https://nequi-premios.example"
+    pagina = (b'<form action="https://otro.example/privado"><input type=password></form>'
+              b'<script></script><meta http-equiv="refresh" content="0;url=/segunda?token=oculto">')
+    with simular(html(pagina), html(b'<input name=otp>')):
+        inspeccion = inspeccionar(enlace, seguir_meta=True, javascript=True)
+    informe = generar_informe(analizar(enlace), inspeccion)
+    assert informe["puntos"] == 75
+    assert informe["paginas_intermedias"][0]["solicita_password"]
+    assert informe["html"]["controles_independientes"] == ["otp"]
+    assert "Página intermedia" in describir(inspeccion)
+    assert any("intermedia" in texto for texto in informe["limitaciones"])
+    assert not any(dato in json.dumps(informe) for dato in ("oculto", "privado", "segunda"))
+
+
+def test_control_renderizado_sin_formulario(monkeypatch):
+    url = "https://nequi-premios.example"
+    monkeypatch.setattr("motor.inspeccion.renderizar", lambda *_: ("<input type=password>", url, None))
+    with simular(html(b"<script></script>")):
+        informe = generar_informe(analizar(url), inspeccionar(url, javascript=True))
+    assert informe["puntos"] == 55
+    assert informe["javascript"]["nuevos_o_modificados"][0]["independiente"]
+
+
+def test_fuentes_no_aplicables_con_y_sin_cache():
+    for cache in (False, True):
+        if cache:
+            cargar("alerta.test")
+        for enlace, fuente in (("https://192.0.2.1", "CERT Polska"), ("https://yo:x@portal.example", "PhishTank")):
+            informe = generar_informe(analizar(enlace))
+            assert [e["fuente"] for e in informe["reputacion"] if e["estado"] == "no_aplicable"] == [fuente]
+            assert all(fuente not in linea for linea in informe["limitaciones"])
+            assert (informe["cobertura"] == "parcial") != cache
