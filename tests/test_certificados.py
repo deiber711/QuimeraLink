@@ -131,9 +131,14 @@ def test_captura_conserva_certificado_por_salto_y_dictamen_original(tmp_path, mo
 
     monkeypatch.setattr("motor.inspeccion._solicitar", solicitar)
     caso = fila("ejemplo", "https://example.org/inicial?dato=privado", "legit")
+    # Ambas revisiones representan el mismo instante del protocolo, incluso al cruzar un segundo.
+    reloj = Mock()
+    reloj.now.return_value = CORTE
+    monkeypatch.setattr("motor.revision.datetime", reloj)
     original = analizar_completo(caso["url"], consultar_reputacion=lambda _: ResultadoReputacion(()))
     assert all(p.certificado_tls is None for p in original.inspeccion.pasos)
     captura_caso = captura.capturar_caso(caso, tmp_path / "lista.sqlite3", CORTE)
+    assert original.informe["fecha"] == CORTE.isoformat(timespec="seconds")
     assert captura_caso["dictamen_original"] == original.informe
     assert recalcular([caso], [captura_caso], CORTE)[0]["decisiones"]["C"]["puntos"] == original.informe["puntos"]
     pasos = captura_caso["comprobaciones"]["inspeccion"]["pasos"]

@@ -1,12 +1,13 @@
 """Panel de revisión de enlaces para escritorio."""
 import json
+from time import monotonic
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QIODevice, QObject, QPoint, QRectF, QRunnable, QSaveFile, QSettings, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, QPoint, QRectF, QRunnable, QSettings, Qt, QThreadPool, QTimer, Signal, Slot
 from PySide6.QtGui import QIcon, QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QCheckBox, QComboBox, QTabWidget, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -16,7 +17,8 @@ from analyzers.reputation import FUENTES, actualizar_listas, estado_listas, line
 from motor.cancelacion import trabajo as trabajo_cancelable
 from motor.captura import imagen
 from motor.inspeccion import describir
-from motor.revision import analizar_completo
+from motor.revision import MODOS, analizar_completo
+from interfaz import historial, reporte
 
 
 ESTILO = """
@@ -41,6 +43,12 @@ QPushButton#principal {background:#9be8d0;color:#0c322e;border-color:#9be8d0;fon
 QPushButton#principal:hover {background:#c0f7e5;}
 QPushButton:disabled {color:#9aaac2;background:#202e42;}
 QPushButton:focus,QLineEdit:focus,QCheckBox:focus {border:2px solid #aae9ff;}
+QComboBox, QListWidget, QComboBox QAbstractItemView {background:#141e30;color:#eaf2ff;border:1px solid #425878;
+    border-radius:7px;padding:7px;selection-background-color:#285582;}
+QListWidget::item {padding:10px;}
+QTabWidget::pane {border:0;}
+QTabBar::tab {background:#15233c;padding:10px;border-bottom:2px solid #304662;}
+QTabBar::tab:selected {color:#9be8d0;border-bottom-color:#9be8d0;}
 QTextEdit {background:#111a2c;border:1px solid #34445b;border-radius:8px;padding:12px;}
 QCheckBox {spacing:12px;}
 QScrollArea {border:0;}
@@ -83,7 +91,7 @@ def tarjeta(nombre="panel", margen=22):
 
 
 ICONO = Path(__file__).resolve().parents[1] / "recursos" / "QuimeraLink.ico"
-VERSION = "v1.8"
+VERSION = "v1.9"
 
 
 def logo(lado):
@@ -233,14 +241,14 @@ def pendientes(revision):
     faltan = []
     if any(e["estado"] != "no_aplicable" and not e["vigente"] for e in d["reputacion"]):
         faltan.append("comparar el enlace con todas las listas de sitios denunciados")
-    if revision.inspeccion.limitacion:
+    if revision.inspeccion and revision.inspeccion.limitacion:
         faltan.append("revisar todo el contenido de la página")
-    if revision.inspeccion.javascript and revision.inspeccion.javascript.limitacion:
+    if revision.inspeccion and revision.inspeccion.javascript and revision.inspeccion.javascript.limitacion:
         faltan.append("completar la revisión de formularios con JavaScript")
     dominio = revision.resultado.dns_rdap
-    if dominio.rdap.antiguedad_dias is None:
+    if dominio and dominio.rdap.estado != "desactivado" and dominio.rdap.antiguedad_dias is None:
         faltan.append("confirmar cuándo se registró el sitio")
-    if dominio.dns.estado in ("desconocido", "error"):
+    if dominio and dominio.dns.estado in ("desconocido", "error"):
         faltan.append("confirmar la dirección del sitio")
     if not faltan and d["limitaciones"]:
         return "Quedaron comprobaciones pendientes. Puedes consultarlas en el informe."
@@ -273,6 +281,10 @@ class Ventana(QWidget):
         nav.addWidget(logo(40))
         nav.addWidget(etiqueta("QuimeraLink", "marca"))
         nav.addStretch()
+        historial.leer(self.ajustes)
+        self.historial = QPushButton("Historial")
+        self.historial.clicked.connect(lambda: historial.mostrar(self))
+        nav.addWidget(self.historial)
         self.config = QPushButton("Configuración")
         nav.addWidget(self.config)
         raiz.addWidget(barra)
@@ -311,6 +323,18 @@ class Ventana(QWidget):
         entrada.addWidget(self.entrada, 1)
         entrada.addWidget(self.analizar)
         caja.addLayout(entrada)
+        opciones = QHBoxLayout()
+        self.modo = QComboBox()
+        self.modo.setAccessibleName("Modo de análisis")
+        self.modo.addItems(MODOS)
+        self.modo.setCurrentText(self.ajustes.value("modo", "Local"))
+        opciones.addWidget(self.modo)
+        self.aviso = etiqueta("", "muted")
+        opciones.addWidget(self.aviso, 1)
+        caja.addLayout(opciones)
+        self.reloj = QTimer(self)
+        self.reloj.setInterval(500)
+        self.reloj.timeout.connect(self.mostrar_etapa)
         self.barra = QProgressBar()
         self.barra.setRange(0, 0)
         self.barra.setTextVisible(False)
@@ -336,7 +360,10 @@ class Ventana(QWidget):
             clave = etiqueta(titulo, "subtitulo")
             clave.setStyleSheet(f"color:{tono}")
             contenido.addWidget(clave)
-            contenido.addWidget(etiqueta(desc, "muted"))
+            descripcion = etiqueta(desc, "muted")
+            contenido.addWidget(descripcion)
+            if titulo == "Contenido":
+                self.tipo_revision, self.alcance = clave, descripcion
             contenido.addStretch()
             servicios.addWidget(servicio, 1)
         caja.addLayout(servicios)
@@ -383,7 +410,8 @@ class Ventana(QWidget):
         self.analizar.clicked.connect(self.revisar)
         self.config.clicked.connect(self.configurar)
         self.detalle.clicked.connect(self.mostrar_informe)
-        self.limpiar()
+        self.modo.currentTextChanged.connect(self.cambiar_modo)
+        self.cambiar_modo(self.modo.currentText())
         self.entrada.setFocus()
 
     def resizeEvent(self, evento):
@@ -401,10 +429,26 @@ class Ventana(QWidget):
         self.foto.hide()
         self.nota_foto.hide()
 
+    def cambiar_modo(self, modo):
+        if self.ajustes.value("modo") != modo:
+            self.ajustes.setValue("modo", modo)
+        self.limpiar()
+        self.aviso.setText({
+            "Local": "Sin conexión. Comprueba el enlace, las marcas y las listas guardadas.",
+            "Estándar": "Visita el enlace y revisa el HTML sin ejecutar JavaScript. El sitio verá tu IP y la dirección solicitada.",
+            "Profundo": "Visita el enlace y ejecuta JavaScript en Chromium. El sitio verá tu IP y la dirección solicitada.",
+        }[modo])
+        self.tipo_revision.setText("Dirección" if modo == "Local" else "Contenido")
+        self.alcance.setText("¿Qué dominio hay detrás del enlace?" if modo == "Local"
+                             else "¿Adónde te lleva y qué datos te pide?")
+
     def renovar_listas(self):
+        if self.modo.currentText() == "Local":
+            return
         pendientes = [fuente for fuente, (vigente, _) in estado_listas().items() if not vigente]
         if pendientes and not self.renovando_listas:
             self.renovando_listas = True
+            self.modo.setEnabled(False)
             self.aviso_listas = ""
             self.cambio_listas.emit()
             self._trabajo(lambda _: actualizar_listas(pendientes), self.listas_recibidas)
@@ -412,6 +456,7 @@ class Ventana(QWidget):
     @Slot(object, object, str)
     def listas_recibidas(self, evento, resultados, error):
         self.renovando_listas = False
+        self.modo.setEnabled(not self.ocupado)
         self.aviso_listas = error or "\n".join(f"{r.fuente.nombre} · {r.error}" for r in resultados if r.error)
         self.cambio_listas.emit()
 
@@ -468,6 +513,18 @@ class Ventana(QWidget):
         opcion.toggled.connect(mostrar_captura)
         opcion.toggled.connect(lambda valor: self.ajustes.setValue("captura", valor))
 
+        privacidad, controles = tarjeta(margen=14)
+        controles.addWidget(etiqueta("Privacidad en modos web", "subtitulo"))
+        for clave, titulo in (("dns_publico", "Consultar el host en Google Public DNS"),
+                              ("rdap", "Consultar el dominio en su registro RDAP"),
+                              ("renovar", "Actualizar listas vencidas durante el análisis")):
+            opcion_red = QCheckBox(titulo)
+            opcion_red.setChecked(self.ajustes.value(clave, True, type=bool))
+            opcion_red.toggled.connect(lambda valor, k=clave: self.ajustes.setValue(k, valor))
+            controles.addWidget(opcion_red)
+        controles.addWidget(etiqueta("Local omite la red. La captura solo se aplica en Profundo. "
+                                     "Gestiona los resúmenes guardados en Historial.", "muted"))
+        caja.addWidget(privacidad)
         listas, contenido = tarjeta(margen=16)
         contenido.setSpacing(12)
         contenido.addWidget(etiqueta("Listas de reputación", "subtitulo"))
@@ -496,7 +553,9 @@ class Ventana(QWidget):
             aviso = "Descargando listas…" if self.renovando_listas else self.aviso_listas
             estado_actualizacion.setText(aviso)
             estado_actualizacion.setVisible(bool(aviso))
-            actualizar.setEnabled(not self.renovando_listas and any(not v for v, _ in estados.values()))
+            local = self.modo.currentText() == "Local"
+            actualizar.setText("Sin conexión en modo Local" if local else "Actualizar listas")
+            actualizar.setEnabled(not local and not self.renovando_listas and any(not v for v, _ in estados.values()))
 
         self.cambio_listas.connect(refrescar)
         reloj = QTimer(dialogo)
@@ -516,7 +575,14 @@ class Ventana(QWidget):
         pie.addWidget(listo)
         caja.addLayout(pie)
         listo.setFocus()
-        dialogo.resize(520, dialogo.sizeHint().height())
+        contenedor = QWidget()
+        contenedor.setLayout(caja)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(contenedor)
+        marco = QVBoxLayout(dialogo)
+        marco.addWidget(scroll)
+        dialogo.resize(570, min(800, self.screen().availableGeometry().height() - 80))
         dialogo.exec()
         self.cambio_listas.disconnect(refrescar)
         dialogo.deleteLater()
@@ -542,7 +608,22 @@ class Ventana(QWidget):
         self.analizar.setEnabled(False)
         self.config.setEnabled(False)
         self.analizar.setText("Analizando…")
-        self._trabajo(lambda progreso: analizar_completo(enlace, progreso), self.recibir, self.evento)
+        self.historial.setEnabled(False)
+        self.modo.setEnabled(False)
+        modo = self.modo.currentText()
+        opciones = {k: self.ajustes.value(k, True, type=bool) for k in ("renovar", "dns_publico", "rdap")}
+        self.capturar = modo == "Profundo" and self.ajustes.value("captura", False, type=bool)
+        self.etapa = "Iniciando"
+        self.iniciado = monotonic()
+        etapas = 2 + (1 + int(opciones["renovar"]) + int(opciones["dns_publico"] or opciones["rdap"]) if modo != "Local" else 0)
+        self.barra.setRange(0, etapas + int(self.capturar))
+        self.barra.setValue(0)
+        self.reloj.start()
+        self._trabajo(lambda progreso: analizar_completo(enlace, progreso, modo=modo, **opciones), self.recibir, self.evento)
+
+    def mostrar_etapa(self):
+        if self.ocupado:
+            self.estado.setText(f"{self.barra.value()}/{self.barra.maximum()} · {self.etapa} · {monotonic()-self.iniciado:.1f} s")
 
     def cancelar_revision(self):
         if self.ocupado:
@@ -556,7 +637,9 @@ class Ventana(QWidget):
     @Slot(object, str)
     def _progreso(self, evento, texto):
         if evento is self.evento:
-            self.estado.setText(texto)
+            self.etapa = texto
+            self.barra.setValue(self.barra.value() + 1)
+            self.mostrar_etapa()
 
     def _trabajo(self, operacion, recibir, evento=None):
         trabajo = Trabajo(operacion, evento)
@@ -565,6 +648,9 @@ class Ventana(QWidget):
         QThreadPool.globalInstance().start(trabajo)
 
     def terminar(self):
+        self.reloj.stop()
+        self.modo.setEnabled(not self.renovando_listas)
+        self.historial.setEnabled(True)
         self.evento = None
         self.cancelar.hide()
         self.ocupado = False
@@ -584,6 +670,7 @@ class Ventana(QWidget):
             self.estado.setText(error)
             return
         self.revision = revision
+        historial.registrar(self.ajustes, revision)
         self.inicio.hide()
         d = revision.informe
         titulo, color = NIVELES[d["nivel"]]
@@ -591,9 +678,19 @@ class Ventana(QWidget):
         self.nivel.setStyleSheet(f"color:{color};")
         destino = d.get("acortador", {}).get("dominio_alcanzado")
         self.host.setText(f"{d['dominio']} → {destino}" if destino else d["dominio"])
-        self.identidad.setText("Dominio reconocido · " + d["marca_oficial"] if d["marca_oficial"] else
-                               "Identidad sin confirmar en el catálogo")
-        self.cobertura.setText("Cobertura · " + d["cobertura"])
+        identidad = "Identidad sin confirmar en el catálogo"
+        if d["marca_oficial"]:
+            identidad = "Dominio reconocido · " + d["marca_oficial"]
+        elif d["modo"] == "Local":
+            identidad = "Sin visita · " + (revision.resultado.dominio_registrable or d["dominio"])
+        self.identidad.setText(identidad)
+        alcance = f"{d['modo']} · Cobertura {d['cobertura']} · {monotonic()-self.iniciado:.1f} s"
+        if d["modo"] != "Local":
+            omitidas = [nombre for clave, nombre in (("dns_publico", "DNS público"), ("rdap", "RDAP"))
+                        if not self.ajustes.value(clave, True, type=bool)]
+            if omitidas:
+                alcance += " · Sin " + " ni ".join(omitidas)
+        self.cobertura.setText(alcance)
         estimable = bool(d["puntos"]) or d["cobertura"] != "parcial"
         self.puntos.mostrar(d["puntos"], color, estimable)
         self.consejo.setText(d["recomendacion"])
@@ -608,10 +705,10 @@ class Ventana(QWidget):
         self.pendiente.setVisible(bool(nota))
         self.panel.show()
         QTimer.singleShot(0, self.enfocar_resultado)
-        if self.ajustes.value("captura", False, type=bool):
+        if self.capturar:
             destino = revision.resultado.url_captura
             if destino:
-                self.estado.setText("Resultado listo. Preparando la captura opcional…")
+                self._progreso(self.evento, "Captura opcional")
                 self.cancelar.setText("Cancelar captura")
                 evento = self.evento
                 self._trabajo(lambda _: imagen(destino, cancelacion=evento), self.recibir_foto, evento)
@@ -648,7 +745,7 @@ class Ventana(QWidget):
     def mostrar_informe(self):
         revision = self.revision
         r, d = revision.resultado, revision.informe
-        lineas = [r.dominio, self.identidad.text(), f"{d['nivel']} · {d['puntos']}/100 · Cobertura {d['cobertura']}",
+        lineas = [r.dominio, self.identidad.text(), d["modo"] + " · " + d["fecha"], f"{d['nivel']} · {d['puntos']}/100 · Cobertura {d['cobertura']}",
                   d["recomendacion"], "", "Señales y puntuación"]
         lineas.extend(f"+{regla['puntos']} · {regla['motivo']}" for regla in d["reglas"])
         lineas.extend(d["observaciones"] or ["Sin observaciones adicionales."])
@@ -661,7 +758,10 @@ class Ventana(QWidget):
         lineas.extend(["", "Reputación", *lineas_actualizacion(revision.actualizaciones), *lineas_reputacion(r.reputacion)])
         if r.dns_sistema:
             lineas.extend(["", "DNS del sistema", r.dns_sistema.explicacion])
-        lineas.extend(["", *lineas_dns_rdap(r.dns_rdap), "", describir(revision.inspeccion, urls_completas=True)])
+        if r.dns_rdap:
+            lineas.extend(["", *lineas_dns_rdap(r.dns_rdap)])
+        if revision.inspeccion:
+            lineas.extend(["", describir(revision.inspeccion)])
         dialogo = QDialog(self)
         dialogo.setWindowTitle("Informe detallado · QuimeraLink")
         caja = QVBoxLayout(dialogo)
@@ -669,10 +769,28 @@ class Ventana(QWidget):
         texto = QTextEdit()
         texto.setReadOnly(True)
         texto.setPlainText("\n".join(lineas))
-        caja.addWidget(texto)
+        tabs = QTabWidget()
+        tabs.addTab(texto, "Evidencias")
+        grafico = QScrollArea()
+        grafico.setWidgetResizable(True)
+        grafico.setWidget(reporte.mapa(d, self.entrada.text().strip()))
+        tabs.addTab(grafico, "Dirección y recorrido")
+        caja.addWidget(tabs)
+        if revision.inspeccion:
+            revelar = QCheckBox("Mostrar rutas y parámetros privados en pantalla")
+            revelar.toggled.connect(lambda mostrar: texto.setPlainText(
+                "\n".join(lineas[:-1] + [describir(revision.inspeccion, urls_completas=mostrar)])))
+            tabs.currentChanged.connect(lambda indice: revelar.setVisible(indice == 0))
+            caja.addWidget(revelar)
+        acciones = QHBoxLayout()
+        caja.addLayout(acciones)
+        pdf = QPushButton("Exportar PDF")
+        pdf.clicked.connect(lambda: reporte.exportar_pdf(dialogo, d, VERSION))
+        acciones.addStretch()
+        acciones.addWidget(pdf)
         guardar = QPushButton("Guardar dictamen JSON")
         guardar.clicked.connect(self.guardar)
-        caja.addWidget(guardar, 0, Qt.AlignmentFlag.AlignRight)
+        acciones.addWidget(guardar)
         dialogo.resize(min(self.width(), 720), min(self.height(), 620))
         dialogo.exec()
         dialogo.deleteLater()
@@ -680,10 +798,8 @@ class Ventana(QWidget):
     def guardar(self):
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar dictamen", "dictamen.json", "Informe JSON (*.json)")
         if ruta:
-            archivo = QSaveFile(ruta)
             datos = json.dumps(self.revision.informe, ensure_ascii=False, indent=2).encode("utf-8")
-            if not archivo.open(QIODevice.OpenModeFlag.WriteOnly) or archivo.write(datos) != len(datos) or not archivo.commit():
-                QMessageBox.warning(self, "Guardar dictamen", "No se pudo guardar el informe.")
+            reporte.guardar_bytes(self, ruta, datos)
 
 
 def abrir():
@@ -693,5 +809,4 @@ def abrir():
     app.setFont(QFont("Inter" if "Inter" in QFontDatabase.families() else "Segoe UI", 10))
     ventana = Ventana()
     ventana.show()
-    QTimer.singleShot(0, ventana.renovar_listas)
     app.exec()

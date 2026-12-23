@@ -1,4 +1,5 @@
 """Flujo del análisis profundo. La captura se solicita aparte y no interviene en los puntos."""
+from datetime import datetime, timezone
 from dataclasses import dataclass, replace
 from threading import Lock
 from time import monotonic
@@ -14,7 +15,7 @@ from motor.inspeccion import Inspeccion, destino_final, inspeccionar
 @dataclass(frozen=True)
 class Revision:
     resultado: Resultado
-    inspeccion: Inspeccion
+    inspeccion: Inspeccion | None
     informe: dict
     actualizaciones: tuple[Actualizacion, ...]
     evidencia: dict | None = None
@@ -41,22 +42,40 @@ def _renovar(reputacion):
         return tuple(resultados)
 
 
-def analizar_completo(enlace, progreso=lambda mensaje: None, *, consultar_reputacion=None, capturar_tls=False):
-    progreso("Revisando la dirección y las marcas que menciona…")
+MODOS = ("Local", "Estándar", "Profundo")
+
+
+def analizar_completo(enlace, progreso=lambda mensaje: None, *, consultar_reputacion=None, capturar_tls=False,
+                      modo="Profundo", renovar=True, dns_publico=True, rdap=True):
+    if modo not in MODOS:
+        raise ValueError("Modo de análisis desconocido.")
+    web = modo != "Local"
+    progreso("Dirección, marcas y reputación local")
     comprobar()
-    resultado = analizar(enlace, verificar_dns=True, consultar_reputacion=consultar_reputacion)
-    progreso("Comprobando las listas de sitios denunciados…")
+    resultado = analizar(enlace, verificar_dns=web, consultar_reputacion=consultar_reputacion)
+    cambios = ()
+    inspeccion = None
+    if web:
+        if renovar and consultar_reputacion is None:
+            progreso("Vigencia de las listas")
+            comprobar()
+            cambios = _renovar(resultado.reputacion)
+            if any(not fuente.error for fuente in cambios):
+                resultado = replace(resultado, reputacion=analizar_reputacion(enlace))
+        progreso("Recorrido y HTML" + (" con JavaScript" if modo == "Profundo" else ""))
+        comprobar()
+        inspeccion = inspeccionar(enlace, consultar_reputacion=consultar_reputacion, capturar_tls=capturar_tls,
+                                  javascript=modo == "Profundo", seguir_meta=True)
+        if dns_publico or rdap:
+            progreso("Consultas de dominio")
+            comprobar()
+            destino = destino_final(inspeccion) or enlace
+            opciones = {} if dns_publico and rdap else dict(dns_publico=dns_publico, rdap=rdap)
+            resultado = replace(resultado, dns_rdap=analizar_dns_rdap(destino, **opciones))
+    progreso("Dictamen")
     comprobar()
-    cambios = _renovar(resultado.reputacion) if consultar_reputacion is None else ()
-    if any(not fuente.error for fuente in cambios):
-        resultado = replace(resultado, reputacion=analizar_reputacion(enlace))
-    progreso("Revisando la página y los datos que solicita…")
-    comprobar()
-    inspeccion = inspeccionar(enlace, consultar_reputacion=consultar_reputacion, capturar_tls=capturar_tls,
-                              javascript=True, seguir_meta=True)
-    progreso("Consultando el registro y la antigüedad del sitio…")
-    comprobar()
-    resultado = replace(resultado, dns_rdap=analizar_dns_rdap(destino_final(inspeccion) or enlace))
     evidencia = recoger_evidencia(resultado, inspeccion)
-    return Revision(resultado, inspeccion, generar_informe(resultado, inspeccion, evidencia=evidencia), cambios,
-                    evidencia)
+    informe = generar_informe(resultado, inspeccion, evidencia=evidencia)
+    informe["modo"] = modo
+    informe["fecha"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return Revision(resultado, inspeccion, informe, cambios, evidencia)

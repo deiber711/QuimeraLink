@@ -24,6 +24,7 @@ def ventana(tmp_path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance() or QApplication([])
     ventana = Ventana(QSettings(str(tmp_path / "ajustes.ini"), QSettings.Format.IniFormat))
+    ventana.modo.setCurrentText("Profundo")
     ventana.show()
     yield ventana
     ventana.close()
@@ -47,7 +48,7 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
     with simular(html(b"<form><input type=password></form>")):
         analizar(ventana, "https://nequi-premios.example/ruta?token=privado")
     rev = ventana.revision
-    assert rev.informe == generar_informe(rev.resultado, rev.inspeccion)
+    assert rev.informe == generar_informe(rev.resultado, rev.inspeccion) | dict(modo="Profundo", fecha=rev.informe["fecha"])
     assert rev.informe["inspeccion_solicitada"] and rev.informe["dns_rdap_solicitado"]
     assert ventana.nivel.text() == "Este enlace parece sospechoso"
     assert ventana.puntos.valor == 55
@@ -58,13 +59,15 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
     def leer_detalle():
         dialogo = QApplication.activeModalWidget()
         contenido.append(dialogo.findChild(QTextEdit).toPlainText())
+        dialogo.findChild(QCheckBox).click()
+        contenido.append(dialogo.findChild(QTextEdit).toPlainText())
         dialogo.accept()
     QTimer.singleShot(0, leer_detalle)
     errores = []
     monkeypatch.setattr("sys.excepthook", lambda *args: errores.append(args))
     ventana.detalle.click()
     assert not errores
-    assert "PhishTank" in contenido[0] and "token=privado" in contenido[0]
+    assert "PhishTank" in contenido[0] and "token=privado" not in contenido[0] and "token=privado" in contenido[1]
     ruta = tmp_path / "dictamen.json"
     monkeypatch.setattr("interfaz.escritorio.QFileDialog.getSaveFileName", lambda *_: (str(ruta), ""))
     ventana.guardar()
@@ -245,13 +248,13 @@ def test_cancelar_y_descartar_eventos_atrasados(ventana, monkeypatch):
     inicio, liberar = Event(), Event()
     original = revision.analizar_completo
 
-    def lento(enlace, progreso):
+    def lento(enlace, progreso, **opciones):
         if "primero" in enlace:
             inicio.set()
             liberar.wait(5)
             progreso("Obsoleto")
             raise ValueError("Error obsoleto")
-        return original(enlace, progreso)
+        return original(enlace, progreso, **opciones)
 
     monkeypatch.setattr("interfaz.escritorio.analizar_completo", lento)
     ventana.entrada.setText("https://primero.example")

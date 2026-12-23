@@ -1,4 +1,6 @@
 """Consulta el DNS público y el registro del dominio sin abrir el enlace."""
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cache
@@ -30,14 +32,14 @@ REDIRECCIONES = {301, 302, 303, 307, 308}
 @dataclass(frozen=True)
 class ResultadoDNS:
     host: str
-    estado: Literal['resuelve', 'sin_direccion', 'nxdomain', 'desconocido', 'error']
+    estado: Literal['resuelve', 'sin_direccion', 'nxdomain', 'desconocido', 'error', 'desactivado']
     explicacion: str
 
 
 @dataclass(frozen=True)
 class ResultadoRDAP:
     dominio: str | None
-    estado: Literal['observado', 'ausente', 'desconocido', 'error']
+    estado: Literal['observado', 'ausente', 'desconocido', 'error', 'desactivado']
     explicacion: str = ''
     servidor: str | None = None
     registro: datetime | None = None
@@ -315,26 +317,38 @@ def _consultar_rdap(dominio, tls, ahora):
     return ResultadoRDAP(dominio, 'error', mensaje, servidor)
 
 
-def analizar_dns_rdap(url: ResultadoURL | str) -> ResultadoDominio:
+def analizar_dns_rdap(url: ResultadoURL | str, *, dns_publico=True, rdap=True) -> ResultadoDominio:
     if isinstance(url, str):
         url = analizar_url(url)
     ahora = datetime.now(timezone.utc)
     host = url.dominio
+    sin_dns = ResultadoDNS(host, 'desactivado', 'DNS público desactivado.')
+    sin_rdap = ResultadoRDAP(None, 'desactivado', 'RDAP desactivado.')
+    if not dns_publico and not rdap:
+        return ResultadoDominio(ahora, sin_dns, sin_rdap)
     if url.es_ip_literal or host.rsplit('.', 1)[-1] in SUFIJOS_LOCALES:
         motivo = 'La consulta externa requiere un nombre de dominio público.'
-        return ResultadoDominio(ahora, ResultadoDNS(host, 'desconocido', motivo),
-                                ResultadoRDAP(None, 'desconocido', motivo))
+        return ResultadoDominio(ahora, ResultadoDNS(host, 'desconocido', motivo) if dns_publico else sin_dns,
+                                ResultadoRDAP(None, 'desconocido', motivo) if rdap else sin_rdap)
     registrable = separar_dominio(host, incluir_privados=False).registrable
     plataforma = bool(url.dominio_registrable and registrable and registrable != url.dominio_registrable)
     try:
         tls = ssl.create_default_context()
     except OSError:
         motivo = 'No se pudo iniciar la validación de certificados TLS.'
-        return ResultadoDominio(ahora, ResultadoDNS(host, 'error', motivo),
-                                ResultadoRDAP(registrable, 'error', motivo), plataforma)
-    dns = _consultar_dns(host, tls)
+        return ResultadoDominio(ahora, ResultadoDNS(host, 'error', motivo) if dns_publico else sin_dns,
+                                ResultadoRDAP(registrable, 'error', motivo) if rdap else sin_rdap, plataforma)
     comprobar()
-    return ResultadoDominio(ahora, dns, _consultar_rdap(registrable, tls, ahora), plataforma)
+    if dns_publico and rdap:
+        # Solo un auxiliar por revisión. Propagar la cancelación al hilo de DNS.
+        with ThreadPoolExecutor(max_workers=1) as ejecutor:
+            pendiente = ejecutor.submit(copy_context().run, _consultar_dns, host, tls)
+            registro = _consultar_rdap(registrable, tls, ahora)
+            dns = pendiente.result()
+    else:
+        dns = _consultar_dns(host, tls) if dns_publico else sin_dns
+        registro = _consultar_rdap(registrable, tls, ahora) if rdap else sin_rdap
+    return ResultadoDominio(ahora, dns, registro, plataforma)
 
 
 def lineas_dns_rdap(resultado: ResultadoDominio) -> tuple[str, ...]:

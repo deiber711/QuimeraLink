@@ -44,6 +44,8 @@ def _disponibilidad(resultado, inspeccion):
             return None
 
     dns_externo = resultado.dns_rdap.dns if resultado.dns_rdap else None
+    if dns_externo and dns_externo.estado == "desactivado":
+        dns_externo = None
     dns = dns_externo if dns_externo and dns_externo.estado not in ("desconocido", "error") else (
         resultado.dns_sistema or dns_externo
     )

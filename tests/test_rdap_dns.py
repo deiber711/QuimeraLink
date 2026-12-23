@@ -64,7 +64,7 @@ def test_consulta_ipv6_subdominio_y_registro_redactado(monkeypatch, capsys):
     assert 'IPv6 (AAAA)' in salida
     assert 'no publicó una fecha' in salida
     assert 'Reputación' in salida and 'Autenticidad' not in salida
-    assert llamadas[-1] == 'https://rdap.verisign.com/com/v1/domain/example.com'
+    assert 'https://rdap.verisign.com/com/v1/domain/example.com' in llamadas
     for dato in ('usuario', 'clave', '8443', 'ruta-privada', 'secreto', 'fragmento'):
         assert all(dato not in llamada for llamada in llamadas)
         assert dato not in salida
@@ -128,7 +128,7 @@ def test_plataforma_propia_co_e_idna(monkeypatch):
     assert 'plataforma' in '\n'.join(modulo.lineas_dns_rdap(plataforma))
     resultado = modulo.analizar_dns_rdap('www.café.com.co')
     assert resultado.rdap.dominio == 'xn--caf-dma.com.co'
-    assert llamadas[-1] == 'https://rdap.registry.co/co/domain/xn--caf-dma.com.co'
+    assert 'https://rdap.registry.co/co/domain/xn--caf-dma.com.co' in llamadas
 
 
 def test_sufijo_maximo_servicio_https_y_registro_ajeno(monkeypatch):

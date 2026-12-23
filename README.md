@@ -2,20 +2,26 @@
 
 Analiza enlaces sospechosos en Windows y consulta las señales que explican su nivel de riesgo. QuimeraLink reúne en un informe lo que encontró en la dirección, el dominio y la página.
 
-**[⬇ Descargar QuimeraLink.exe para Windows (v1.8)](https://github.com/deiber711/QuimeraLink/releases/download/v1.8/QuimeraLink.exe)**
+**[⬇ Descargar QuimeraLink.exe para Windows (v1.9)](https://github.com/deiber711/QuimeraLink/releases/download/v1.9/QuimeraLink.exe)**
 
-[Ver notas de la versión v1.8](https://github.com/deiber711/QuimeraLink/releases/tag/v1.8)
+[Ver notas de la versión v1.9](https://github.com/deiber711/QuimeraLink/releases/tag/v1.9)
 
 ## Primer análisis
 
 1. Descarga y abre `QuimeraLink.exe`. El ejecutable incluye Python y Chromium.
-2. Pega el enlace en la aplicación y pulsa **Analizar enlace**.
-3. Revisa el nivel de riesgo, los motivos y las comprobaciones que quedaron pendientes.
-4. Abre **Ver informe detallado** para ver las URL y los estados HTTP del recorrido. El detector sigue hasta cinco saltos HTTP o meta refresh y analiza la página alcanzada. El JSON conserva los orígenes de los saltos y omite rutas y consultas.
+2. Pega el enlace, elige un modo y pulsa **Analizar enlace**. La primera vez se selecciona **Local**. El escritorio recuerda el último modo elegido.
+3. Revisa el riesgo, el tiempo empleado y la cobertura. La cobertura se refiere a las comprobaciones activas del modo elegido.
+4. En **Ver informe detallado** puedes consultar las evidencias, abrir **Dirección y recorrido** o exportar un PDF o JSON. Los archivos omiten rutas, parámetros y fragmentos de las direcciones.
+
+| Modo | Comprobaciones | Red |
+| --- | --- | --- |
+| Local | Dirección, marcas y copias de reputación disponibles | Sin conexiones |
+| Estándar | Añade hasta cinco redirecciones, certificados, HTML inicial y consultas de dominio | Visita el sitio sin ejecutar JavaScript |
+| Profundo | Añade la comparación del documento final con la página renderizada en Chromium | Puede solicitar scripts, estilos y datos adicionales |
 
 Puedes cancelar la revisión o la captura mientras se ejecutan. La interfaz queda disponible al instante. Una operación ya iniciada puede terminar en segundo plano.
 
-La captura de la página es opcional y se activa desde **Configuración → Incluir una captura de la página**.
+En Profundo, la captura de la página es opcional y se activa desde **Configuración → Incluir una captura de la página**.
 
 ## Qué comprueba
 
@@ -34,9 +40,9 @@ La captura de la página es opcional y se activa desde **Configuración → Incl
 
 ## Privacidad y alcance
 
-- **Conexiones.** El análisis de escritorio consulta DNS y RDAP y visita el enlace desde tu conexión. El sitio puede ver tu IP y recibir los identificadores incluidos en la dirección.
+- **Conexiones.** Estándar y Profundo visitan el enlace desde tu conexión. En **Configuración** puedes desactivar por separado Google Public DNS, RDAP y la actualización automática de listas. Los modos web requieren la resolución DNS del sistema. Para renovar las listas manualmente, elige un modo web y abre **Configuración**. El sitio puede ver tu IP y recibir los identificadores incluidos en la dirección.
 - **Inspección.** La revisión completa conserva los indicios del HTML de las páginas intermedias. En la página final compara los formularios y los controles sensibles independientes del HTML inicial con los del documento principal después de cargar JavaScript en Chromium. Puede solicitar scripts y estilos públicos, y datos del mismo origen mediante GET. El informe muestra los formularios nuevos o modificados durante la observación. La captura de imagen sigue siendo opcional.
-- **Datos locales.** La comparación con las listas se hace en tu equipo. El resultado se mantiene en memoria y se guarda como JSON si eliges exportarlo.
+- **Datos locales.** La comparación con las listas se hace en tu equipo. El historial está desactivado inicialmente. En **Historial** puedes guardar hasta 100 resúmenes durante 1, 7, 30 o 90 días. El valor inicial es 30 días. Se conserva el dominio registrable o el host cuando no hay dominio registrable, la fecha, el modo, la puntuación, el nivel, la cobertura, la versión de reglas y la marca de favorito. **Usar dominio** prepara la raíz HTTPS para otro análisis. La página original puede ser distinta.
 
 ## Desarrollo
 

@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## v1.9
+
+- El escritorio empieza en modo Local y recuerda la última elección. Estándar visita el sitio sin ejecutar JavaScript y Profundo añade la observación en Chromium.
+- El indicador muestra la etapa y el tiempo transcurrido. DNS público y RDAP se consultan en paralelo cuando ambos están activos.
+- La pestaña **Dirección y recorrido** destaca el dominio registrable y muestra cada salto, su estado HTTP y el destino anunciado.
+- El informe se puede exportar en PDF y JSON. Las rutas y los parámetros quedan ocultos por defecto en el detalle de escritorio.
+- El historial local es voluntario. Permite buscar, filtrar, comparar puntuaciones, marcar favoritos, exportar y borrar resúmenes.
+- Configuración permite desactivar por separado el DNS público, RDAP y las actualizaciones automáticas de listas. Se mantienen las reglas v15 y sus umbrales.
+
 ## v1.8
 
 - El resultado separa el riesgo en puntos sobre 100, la identidad del dominio y la cobertura. Si faltan comprobaciones y no hay indicios, el dictamen es «Inconcluso», incluso en dominios reconocidos.
