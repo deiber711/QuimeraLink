@@ -42,6 +42,9 @@ class CertificadoTLS:
     observado_en: datetime
     inicio_validez: datetime | None = None
     sha256: str | None = None
+    fin_validez: datetime | None = None
+    emisor: str | None = None
+    protocolo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,9 +74,10 @@ class ObservacionJS:
     senales_contenido: tuple[str, ...] = ()
     limitacion: str | None = None
     afirmaciones_marca: tuple[str, ...] = ()
+    componentes: int = 0
 
     def resumen(self):
-        return dict(estado=self.estado, total_renderizados=len(self.formularios) if self.formularios is not None else None,
+        return dict(estado=self.estado, componentes=self.componentes, total_renderizados=len(self.formularios) if self.formularios is not None else None,
                     nuevos_o_modificados=[asdict(f) for f in self.nuevos_o_modificados], limitacion=self.limitacion)
 
 
@@ -145,11 +149,13 @@ class _Pagina(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         if tag == 'template':
+            if ('shadowrootmode', 'open') in attrs:
+                self.tiene_javascript = True
             self._plantillas += 1
         if self._plantillas:
             return
         atributos = dict(reversed(attrs))  # El primer atributo con un nombre prevalece.
-        if tag == 'script' or any(k.startswith('on') and v for k, v in attrs):
+        if tag == 'script' or 'aria-labelledby' in atributos or any(k.startswith('on') and v for k, v in attrs):
             self.tiene_javascript = True
         self.formularios.inicio(tag, atributos)
         if tag == 'a':
@@ -271,7 +277,7 @@ def _solicitar(url, tls, limite, al_conectar, *, al_validar_tls=None):
 
 def _leer_certificado(canal):
     observado_en = datetime.now(timezone.utc)
-    inicio_validez = huella = None
+    inicio_validez = huella = fin = emisor = protocolo = None
     try:
         der = canal.getpeercert(binary_form=True)
         if der:
@@ -279,9 +285,18 @@ def _leer_certificado(canal):
         datos = canal.getpeercert()
         if datos and datos.get('notBefore'):
             inicio_validez = datetime.fromtimestamp(ssl.cert_time_to_seconds(datos['notBefore']), timezone.utc)
-    except (OSError, ValueError, OverflowError):
+        if datos and datos.get('notAfter'):
+            fin = datetime.fromtimestamp(ssl.cert_time_to_seconds(datos['notAfter']), timezone.utc)
+        nombres = {k: v for grupo in (datos or {}).get("issuer", ()) for k, v in grupo}
+        nombre = nombres.get("commonName") or nombres.get("organizationName")
+        if isinstance(nombre, str):
+            emisor = " ".join(nombre.split())[:140]
+        version = canal.version()
+        if isinstance(version, str):
+            protocolo = version
+    except (AttributeError, TypeError, OSError, ValueError, OverflowError):
         pass
-    return CertificadoTLS(observado_en, inicio_validez, huella)
+    return CertificadoTLS(observado_en, inicio_validez, huella, fin, emisor, protocolo)
 
 
 def _error_certificado(exc):
@@ -342,7 +357,19 @@ def _observar_javascript(documento, url, cuerpo, cabeceras, al_conectar):
         return ObservacionJS('incompleto', limitacion=problema)
     if _origen(url_dom) != _origen(url):
         return ObservacionJS('incompleto', limitacion='El navegador salió del origen del documento inspeccionado.')
-    final, error = analizar_html(html, url_dom)
+    principal, componentes = html if isinstance(html, tuple) else (html, ())
+    final, error = analizar_html(principal, url_dom)
+    for fragmento in componentes:
+        parte, fallo = analizar_html(fragmento, url_dom)
+        error = error or fallo
+        senales = parte.senales_contenido
+        if any(f.sensible for f in parte.formularios):
+            host = urlsplit(url_dom).hostname
+            senales += tuple(senales_marcas_en_pagina(host, _registrable(host), final.titulo, "",
+                                                     https_estandar=urlsplit(url_dom).scheme == "https"))
+        final = replace(final, formularios=final.formularios + parte.formularios,
+                        huellas=final.huellas + parte.huellas,
+                        senales_contenido=tuple(dict.fromkeys(final.senales_contenido + senales)))
     originales = Counter(zip(documento.formularios, documento.huellas))
     cambios = []
     for formulario, huella in zip(final.formularios, final.huellas):
@@ -353,7 +380,7 @@ def _observar_javascript(documento, url, cuerpo, cabeceras, al_conectar):
             cambios.append(formulario)
     limitacion = problema or error
     return ObservacionJS('parcial' if limitacion else 'observado', final.formularios, tuple(cambios),
-                         final.senales_contenido, limitacion, final.afirmaciones_marca)
+                         final.senales_contenido, limitacion, final.afirmaciones_marca, len(componentes))
 
 
 def _leer_html(respuesta, url, limite):
@@ -673,6 +700,8 @@ def describir(resultado: Inspeccion, *, urls_completas=False) -> str:
     js = resultado.javascript
     if js:
         lineas.extend(('', 'Formularios después de cargar JavaScript'))
+        if js.componentes:
+            lineas.append(f"Componentes con Shadow DOM abierto · {js.componentes}")
         if js.formularios is not None:
             lineas.append(f'{len(js.formularios)} renderizados · {len(js.nuevos_o_modificados)} nuevos o modificados.')
             for f, cantidad in Counter(js.nuevos_o_modificados).most_common(8):

@@ -48,7 +48,7 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
     with simular(html(b"<form><input type=password></form>")):
         analizar(ventana, "https://nequi-premios.example/ruta?token=privado")
     rev = ventana.revision
-    assert rev.informe == generar_informe(rev.resultado, rev.inspeccion) | dict(modo="Profundo", fecha=rev.informe["fecha"])
+    assert rev.informe == generar_informe(rev.resultado, rev.inspeccion) | dict(modo="Profundo", fecha=rev.informe["fecha"], certificados=[dict(host="nequi-premios.example", estado="sin observar")])
     assert rev.informe["inspeccion_solicitada"] and rev.informe["dns_rdap_solicitado"]
     assert ventana.nivel.text() == "Este enlace parece sospechoso"
     assert ventana.puntos.valor == 55
@@ -58,9 +58,9 @@ def test_un_click_dictamen_detalle_y_exportacion(ventana, monkeypatch, tmp_path)
     contenido = []
     def leer_detalle():
         dialogo = QApplication.activeModalWidget()
-        contenido.append(dialogo.findChild(QTextEdit).toPlainText())
+        contenido.append(dialogo.findChild(QTextEdit, "evidencias").toPlainText())
         dialogo.findChild(QCheckBox).click()
-        contenido.append(dialogo.findChild(QTextEdit).toPlainText())
+        contenido.append(dialogo.findChild(QTextEdit, "evidencias").toPlainText())
         dialogo.accept()
     QTimer.singleShot(0, leer_detalle)
     errores = []

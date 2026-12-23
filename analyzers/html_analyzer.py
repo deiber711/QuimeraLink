@@ -78,6 +78,13 @@ class FormulariosHTML:
             self.numero_etiqueta += 1
             self.etiqueta = ('id', attrs['for']) if 'for' in attrs else ('label', self.numero_etiqueta)
             self.texto = ''
+        editable = (attrs.get("contenteditable") or "").lower() in {"true", "plaintext-only"}
+        if "contenteditable" in attrs and not attrs["contenteditable"]:
+            editable = True
+        if (editable or (("-" in tag or tag in {"div", "span"}) and attrs.get("role") == "textbox"
+                         and "tabindex" in attrs)) and not ({"aria-disabled", "aria-readonly", "aria-hidden"}
+                                                           & {k for k,v in attrs.items() if v == "true"}):
+            tag = "input"
         if tag not in {'input', 'select', 'textarea', 'button'} or 'disabled' in attrs:
             return
         propietario = (attrs['form'] or '') if 'form' in attrs else self.actual

@@ -1,5 +1,13 @@
 # Historial de cambios
 
+## v2.0
+
+- Revisión local de mensajes, correos EML, imágenes QR y lotes de hasta 500 enlaces con exportación JSON o CSV.
+- Extracción y deduplicación de direcciones, indicios de ingeniería social en español e inglés y guía de actuación ante posibles fraudes.
+- Actualización opcional del catálogo con restauración. Nuevas fuentes de reputación por host exacto, Phishing.Database y PhishDestroy.
+- Inspección de Shadow DOM abierto, controles editables y etiquetas ARIA. Detalle TLS por salto y consulta opcional a crt.sh.
+- Reglas v16 con alerta local por marca desde 35 puntos y referencia histórica. [Prueba reservada, límites y reproducción](docs/version-2.md).
+
 ## v1.9
 
 - El escritorio empieza en modo Local y recuerda la última elección. Estándar visita el sitio sin ejecutar JavaScript y Profundo añade la observación en Chromium.

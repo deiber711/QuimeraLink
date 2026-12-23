@@ -1,15 +1,18 @@
 """Dictamen versionado y serializable para la consola y el escritorio."""
+from functools import cache
+import json
 from urllib.parse import urlsplit
 
 from motor.analisis import Resultado
 from analyzers.reputation import FUENTES
 from analyzers.url_analyzer import MENSAJES_URL
-from motor.dominios import dominio_registrable
+from motor.dominios import DATOS, dominio_registrable
 from motor.inspeccion import Inspeccion, destino_final, acceso_documentado, evidencias_redirecciones
 
 
-VERSION_REGLAS = 15
+VERSION_REGLAS = 16
 UMBRALES = (40, 70)
+UMBRAL_MARCA_LOCAL = 35
 PESOS_URL = {
     "usuario_url": 15, "dominio_incrustado": 12, "dominio_ruta": 8,
     "unicode_confuso": 12, "host_codificado": 8, "ip_literal": 5, "acortador": 3,
@@ -88,6 +91,10 @@ def _reglas_formularios(origen, formularios, marca_final):
         break
 
 
+def _fuentes_consultadas(reputacion):
+    return dict.fromkeys((*FUENTES, *(e.fuente for e in reputacion.evidencias)))
+
+
 def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None) -> dict:
     """Clasifica motivos y comprobaciones antes de aplicar el tope."""
     reglas = []
@@ -164,7 +171,7 @@ def recoger_evidencia(resultado: Resultado, inspeccion: Inspeccion | None = None
                                 fecha_indicador=e.fecha_indicador.isoformat() if e.fecha_indicador else None))
         disponibles = {e.fuente for e in rep.evidencias if e.vigente and e.estado in ("observado", "ausente")}
         excluidas = {e.fuente for e in rep.evidencias if e.estado == "no_aplicable"}
-        for fuente in FUENTES:
+        for fuente in _fuentes_consultadas(rep):
             if fuente in excluidas:
                 continue
             if fuente not in disponibles:
@@ -251,9 +258,11 @@ def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None
     if modo == "A" and limitaciones_reputacion is not None:
         limitaciones = limitaciones_reputacion
     puntos = min(100, sum(r["puntos"] for r in reglas))
+    local = not evidencia.get("inspeccion_solicitada", True) and not evidencia.get("dns_rdap_solicitado", True)
+    alerta_marca = local and any(r["id"] == "marca" for r in reglas) and puntos >= UMBRAL_MARCA_LOCAL
     if puntos >= UMBRALES[1]:
         nivel = "Alto riesgo"
-    elif puntos >= UMBRALES[0]:
+    elif puntos >= UMBRALES[0] or alerta_marca:
         nivel = "Sospechosa"
     elif puntos or observaciones:
         nivel = "Precaución"
@@ -265,6 +274,26 @@ def dictaminar(evidencia, modo="C", *, omitir=None, limitaciones_reputacion=None
                 cobertura="parcial" if limitaciones else "completa para el modo solicitado",
                 reglas=reglas, observaciones=list(dict.fromkeys(observaciones)),
                 limitaciones=list(dict.fromkeys(limitaciones)))
+
+
+@cache
+def _perfil():
+    return json.loads((DATOS / "calibracion.json").read_text(encoding="utf8"))
+
+
+def referencia_local(informe):
+    """Muestra el soporte histórico, sin convertir el índice en una probabilidad individual."""
+    perfil = _perfil()
+    if informe["inspeccion_solicitada"] or informe["dns_rdap_solicitado"] or any(
+            r["id"] == "reputacion" for r in informe["reglas"]):
+        return None
+    if perfil["version_reglas"] != VERSION_REGLAS or perfil["brier_isotonico"] >= perfil["brier_constante"]:
+        return None
+    for minimo, maximo, positivos, total in perfil["bloques"]:
+        if minimo <= informe["puntos"] <= maximo and total >= perfil["soporte_minimo"]:
+            return dict(muestra=perfil["muestra"], minimo=minimo, maximo=maximo, casos=total,
+                        phishing=positivos)
+    return None
 
 
 def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, *, evidencia=None) -> dict:
@@ -293,6 +322,8 @@ def generar_informe(resultado: Resultado, inspeccion: Inspeccion | None = None, 
                    reglas=decision["reglas"], observaciones=decision["observaciones"],
                    reputacion=evidencia["reputacion"], limitaciones=decision["limitaciones"],
                    recomendacion=recomendacion)
+    if decision["nivel"] == "Sospechosa" and decision["puntos"] < UMBRALES[0]:
+        informe["umbral_marca_local"] = UMBRAL_MARCA_LOCAL
     if inspeccion and any(p.url_visitada for p in inspeccion.pasos):
         informe["redirecciones"] = [
             dict(origen=p.origen, estado=p.estado, destino_anunciado=p.origen_redireccion,

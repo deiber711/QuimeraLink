@@ -1,6 +1,6 @@
 """Panel de revisión de enlaces para escritorio."""
 import json
-from time import monotonic
+from time import monotonic, time
 from pathlib import Path
 from threading import Event
 
@@ -11,14 +11,16 @@ from PySide6.QtWidgets import (
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QTextEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
-from analyzers.brand_analyzer import lineas_catalogo
+from analyzers.brand_analyzer import activar_catalogo, lineas_catalogo
+from motor import catalogo
 from analyzers.rdap_dns import lineas_dns_rdap
-from analyzers.reputation import FUENTES, actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
+from analyzers.reputation import FUENTES, OPCIONALES, actualizar_listas, estado_listas, lineas_actualizacion, lineas_reputacion
 from motor.cancelacion import trabajo as trabajo_cancelable
 from motor.captura import imagen
 from motor.inspeccion import describir
 from motor.revision import MODOS, analizar_completo
 from interfaz import historial, reporte
+from interfaz.bandeja import Bandeja, guia
 
 
 ESTILO = """
@@ -91,7 +93,7 @@ def tarjeta(nombre="panel", margen=22):
 
 
 ICONO = Path(__file__).resolve().parents[1] / "recursos" / "QuimeraLink.ico"
-VERSION = "v1.9"
+VERSION = "v2.0"
 
 
 def logo(lado):
@@ -256,6 +258,9 @@ def pendientes(revision):
 
 
 class Ventana(QWidget):
+    cambio_catalogo = Signal()
+    actualizando_catalogo = False
+    aviso_catalogo = ""
     cambio_listas = Signal()
     renovando_listas = False
     aviso_listas = ""
@@ -332,6 +337,18 @@ class Ventana(QWidget):
         self.aviso = etiqueta("", "muted")
         opciones.addWidget(self.aviso, 1)
         caja.addLayout(opciones)
+        self.acciones = QWidget()
+        accesos = QHBoxLayout(self.acciones)
+        accesos.setContentsMargins(0, 3, 0, 0)
+        self.accesos = []
+        for nombre, categoria in (("Mensajes y lotes", "texto"), ("Leer QR", "qr"), ("Importar", "archivo")):
+            boton = QPushButton(nombre)
+            boton.setStyleSheet("padding:7px 8px;font-size:13px")
+            boton.clicked.connect(lambda _, tipo=categoria: self.bandeja(tipo))
+            self.accesos.append(boton)
+            accesos.addWidget(boton)
+        accesos.addStretch()
+        caja.addWidget(self.acciones)
         self.reloj = QTimer(self)
         self.reloj.setInterval(500)
         self.reloj.timeout.connect(self.mostrar_etapa)
@@ -404,6 +421,9 @@ class Ventana(QWidget):
         self.detalle = QPushButton("Ver informe detallado")
         caja.addWidget(self.detalle, 0, Qt.AlignmentFlag.AlignLeft)
         pagina.addWidget(self.panel)
+        ayuda = QPushButton("Ayuda ante un fraude")
+        ayuda.clicked.connect(lambda: guia(self))
+        pagina.addWidget(ayuda, 0, Qt.AlignmentFlag.AlignLeft)
         pagina.addStretch()
         self.entrada.textChanged.connect(self.limpiar)
         self.entrada.returnPressed.connect(self.revisar)
@@ -416,6 +436,8 @@ class Ventana(QWidget):
 
     def resizeEvent(self, evento):
         self.ilustracion.setVisible(self.width() >= 700)
+        self.accesos[0].setText("Mensajes" if self.width() < 660 else "Mensajes y lotes")
+        self.accesos[1].setText("QR" if self.width() < 660 else "Leer QR")
         super().resizeEvent(evento)
 
     def limpiar(self):
@@ -442,10 +464,20 @@ class Ventana(QWidget):
         self.alcance.setText("¿Qué dominio hay detrás del enlace?" if modo == "Local"
                              else "¿Adónde te lleva y qué datos te pide?")
 
+    def bandeja(self, tipo):
+        dialogo = Bandeja(self, Trabajo)
+        if tipo != "texto":
+            QTimer.singleShot(0, lambda: dialogo.abrir(tipo))
+        dialogo.exec()
+        dialogo.deleteLater()
+
+    def extras(self):
+        return tuple(f for f in OPCIONALES if self.ajustes.value(f.nombre, False, type=bool))
+
     def renovar_listas(self):
         if self.modo.currentText() == "Local":
             return
-        pendientes = [fuente for fuente, (vigente, _) in estado_listas().items() if not vigente]
+        pendientes = [fuente for fuente, (vigente, _) in estado_listas(FUENTES + self.extras()).items() if not vigente]
         if pendientes and not self.renovando_listas:
             self.renovando_listas = True
             self.modo.setEnabled(False)
@@ -456,9 +488,28 @@ class Ventana(QWidget):
     @Slot(object, object, str)
     def listas_recibidas(self, evento, resultados, error):
         self.renovando_listas = False
-        self.modo.setEnabled(not self.ocupado)
+        self.modo.setEnabled(not self.ocupado and not self.actualizando_catalogo)
         self.aviso_listas = error or "\n".join(f"{r.fuente.nombre} · {r.error}" for r in resultados if r.error)
         self.cambio_listas.emit()
+
+    def cambiar_catalogo(self, restaurar=False):
+        if self.actualizando_catalogo or (not restaurar and self.modo.currentText() == "Local"):
+            return
+        self.actualizando_catalogo = True
+        self.analizar.setEnabled(False)
+        self.acciones.setEnabled(False)
+        self.modo.setEnabled(False)
+        self.cambio_catalogo.emit()
+        self._trabajo(lambda _: catalogo.actualizar(restaurar), self.catalogo_recibido)
+
+    @Slot(object, object, str)
+    def catalogo_recibido(self, evento, resultado, error):
+        self.actualizando_catalogo = False
+        self.aviso_catalogo = error or resultado
+        self.analizar.setEnabled(True)
+        self.acciones.setEnabled(True)
+        self.modo.setEnabled(not self.renovando_listas)
+        self.cambio_catalogo.emit()
 
     def configurar(self):
         dialogo = QDialog(self)
@@ -524,15 +575,27 @@ class Ventana(QWidget):
             controles.addWidget(opcion_red)
         controles.addWidget(etiqueta("Local omite la red. La captura solo se aplica en Profundo. "
                                      "Gestiona los resúmenes guardados en Historial.", "muted"))
+        ct = QCheckBox("Consultar certificados en crt.sh (comparte el host HTTPS)")
+        ct.setChecked(self.ajustes.value("transparencia", False, type=bool))
+        ct.toggled.connect(lambda valor: self.ajustes.setValue("transparencia", valor))
+        controles.addWidget(ct)
         caja.addWidget(privacidad)
         listas, contenido = tarjeta(margen=16)
         contenido.setSpacing(12)
         contenido.addWidget(etiqueta("Listas de reputación", "subtitulo"))
         estados_fuente = {}
-        for fuente in FUENTES:
+        opcionales = []
+        for fuente in FUENTES + OPCIONALES:
             fila = QVBoxLayout()
             fila.setSpacing(3)
-            fila.addWidget(etiqueta(fuente.nombre, "ajuste"))
+            if fuente in OPCIONALES:
+                activar = QCheckBox(fuente.nombre + " · host exacto")
+                activar.setChecked(fuente in self.extras())
+                activar.toggled.connect(lambda activo, f=fuente: self.ajustes.setValue(f.nombre, activo))
+                opcionales.append(activar)
+                fila.addWidget(activar)
+            else:
+                fila.addWidget(etiqueta(fuente.nombre, "ajuste"))
             estado = etiqueta(nombre="muted")
             fila.addWidget(estado)
             contenido.addLayout(fila)
@@ -547,7 +610,10 @@ class Ventana(QWidget):
         caja.addWidget(listas)
 
         def refrescar():
-            estados = estado_listas()
+            estados = estado_listas(FUENTES + self.extras())
+            for f in OPCIONALES:
+                if f not in estados:
+                    estados_fuente[f].setText("Fuente opcional desactivada")
             for fuente, (_, mensaje) in estados.items():
                 estados_fuente[fuente].setText(mensaje)
             aviso = "Descargando listas…" if self.renovando_listas else self.aviso_listas
@@ -557,12 +623,41 @@ class Ventana(QWidget):
             actualizar.setText("Sin conexión en modo Local" if local else "Actualizar listas")
             actualizar.setEnabled(not local and not self.renovando_listas and any(not v for v, _ in estados.values()))
 
+        for activar in opcionales:
+            activar.toggled.connect(refrescar)
         self.cambio_listas.connect(refrescar)
         reloj = QTimer(dialogo)
         reloj.timeout.connect(refrescar)
         reloj.start(60000)
         refrescar()
 
+        marcas, ficha = tarjeta(margen=14)
+        ficha.addWidget(etiqueta("Catálogo de marcas", "subtitulo"))
+        estado_marcas = etiqueta("", "muted")
+        ficha.addWidget(estado_marcas)
+        auto = QCheckBox("Buscar cambios en GitHub al analizar en modos web")
+        auto.setChecked(self.ajustes.value("auto_catalogo", False, type=bool))
+        auto.toggled.connect(lambda valor: self.ajustes.setValue("auto_catalogo", valor))
+        ficha.addWidget(auto)
+        botones = QHBoxLayout()
+        buscar = QPushButton("Buscar cambios")
+        volver = QPushButton("Restaurar anterior")
+        buscar.clicked.connect(lambda: self.cambiar_catalogo())
+        volver.clicked.connect(lambda: self.cambiar_catalogo(True))
+        botones.addWidget(buscar)
+        botones.addWidget(volver)
+        ficha.addLayout(botones)
+        caja.addWidget(marcas)
+
+        def estado_catalogo():
+            actual, previa = catalogo.leer()
+            aviso = "Comprobando…" if self.actualizando_catalogo else self.aviso_catalogo
+            estado_marcas.setText(f"{len(actual['marcas'])} entidades · {actual['fecha_revision']}  {aviso}")
+            buscar.setEnabled(not self.actualizando_catalogo and self.modo.currentText() != "Local")
+            volver.setEnabled(not self.actualizando_catalogo and bool(previa))
+
+        self.cambio_catalogo.connect(estado_catalogo)
+        estado_catalogo()
         pie = QHBoxLayout()
         version = etiqueta(VERSION, "version")
         version.setAccessibleName(f"Versión {VERSION}")
@@ -584,11 +679,12 @@ class Ventana(QWidget):
         marco.addWidget(scroll)
         dialogo.resize(570, min(800, self.screen().availableGeometry().height() - 80))
         dialogo.exec()
+        self.cambio_catalogo.disconnect(estado_catalogo)
         self.cambio_listas.disconnect(refrescar)
         dialogo.deleteLater()
 
     def revisar(self):
-        if self.ocupado:
+        if self.ocupado or self.actualizando_catalogo:
             return
         self.limpiar()
         enlace = self.entrada.text().strip()
@@ -608,10 +704,13 @@ class Ventana(QWidget):
         self.analizar.setEnabled(False)
         self.config.setEnabled(False)
         self.analizar.setText("Analizando…")
+        self.acciones.setEnabled(False)
         self.historial.setEnabled(False)
         self.modo.setEnabled(False)
         modo = self.modo.currentText()
         opciones = {k: self.ajustes.value(k, True, type=bool) for k in ("renovar", "dns_publico", "rdap")}
+        opciones.update(extras=self.extras(), capturar_tls=modo != "Local",
+                        transparencia=modo != "Local" and self.ajustes.value("transparencia", False, type=bool))
         self.capturar = modo == "Profundo" and self.ajustes.value("captura", False, type=bool)
         self.etapa = "Iniciando"
         self.iniciado = monotonic()
@@ -619,7 +718,26 @@ class Ventana(QWidget):
         self.barra.setRange(0, etapas + int(self.capturar))
         self.barra.setValue(0)
         self.reloj.start()
-        self._trabajo(lambda progreso: analizar_completo(enlace, progreso, modo=modo, **opciones), self.recibir, self.evento)
+        buscar = (modo != "Local" and self.ajustes.value("auto_catalogo", False, type=bool)
+                  and time() - self.ajustes.value("ultimo_catalogo", 0., type=float) >= 86400)
+        if buscar:
+            self.ajustes.setValue("ultimo_catalogo", time())
+            self.barra.setMaximum(self.barra.maximum()+1)
+
+        def ejecutar(progreso):
+            aviso = ""
+            if buscar:
+                progreso("Catálogo de marcas")
+                try:
+                    aviso = catalogo.actualizar()
+                except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                    aviso = "No se pudo actualizar el catálogo. Se conservó la copia local."
+            revision = analizar_completo(enlace, progreso, modo=modo, **opciones)
+            if aviso:
+                revision.informe["actualizacion_catalogo"] = aviso
+            return revision
+
+        self._trabajo(ejecutar, self.recibir, self.evento)
 
     def mostrar_etapa(self):
         if self.ocupado:
@@ -650,6 +768,7 @@ class Ventana(QWidget):
     def terminar(self):
         self.reloj.stop()
         self.modo.setEnabled(not self.renovando_listas)
+        self.acciones.setEnabled(True)
         self.historial.setEnabled(True)
         self.evento = None
         self.cancelar.hide()
@@ -670,6 +789,7 @@ class Ventana(QWidget):
             self.estado.setText(error)
             return
         self.revision = revision
+        self.aviso_catalogo = revision.informe.get("actualizacion_catalogo", self.aviso_catalogo)
         historial.registrar(self.ajustes, revision)
         self.inicio.hide()
         d = revision.informe
@@ -750,11 +870,17 @@ class Ventana(QWidget):
         lineas.extend(f"+{regla['puntos']} · {regla['motivo']}" for regla in d["reglas"])
         lineas.extend(d["observaciones"] or ["Sin observaciones adicionales."])
         lineas.extend(["", "Limitaciones", *(d["limitaciones"] or ["Ninguna en las comprobaciones realizadas."])])
+        if d.get("umbral_marca_local"):
+            lineas.append("En Local, los indicios de marca activan una alerta desde 35 puntos.")
+        if d.get("referencia_historica"):
+            lineas.extend(["", "Referencia histórica de URL y marca", reporte.referencia(d), ""])
         if r.dominio_registrable:
             lineas.append("Dominio registrable · " + r.dominio_registrable)
         if r.dominio_unicode:
             lineas.append("Nombre internacional · " + r.dominio_unicode)
         lineas.extend(lineas_catalogo(r.coincidencias_marca))
+        if d.get("actualizacion_catalogo"):
+            lineas.append(d["actualizacion_catalogo"])
         lineas.extend(["", "Reputación", *lineas_actualizacion(revision.actualizaciones), *lineas_reputacion(r.reputacion)])
         if r.dns_sistema:
             lineas.extend(["", "DNS del sistema", r.dns_sistema.explicacion])
@@ -767,6 +893,7 @@ class Ventana(QWidget):
         caja = QVBoxLayout(dialogo)
         caja.addWidget(etiqueta("Informe detallado", "nivel"))
         texto = QTextEdit()
+        texto.setObjectName("evidencias")
         texto.setReadOnly(True)
         texto.setPlainText("\n".join(lineas))
         tabs = QTabWidget()
@@ -775,6 +902,11 @@ class Ventana(QWidget):
         grafico.setWidgetResizable(True)
         grafico.setWidget(reporte.mapa(d, self.entrada.text().strip()))
         tabs.addTab(grafico, "Dirección y recorrido")
+        if d.get("certificados"):
+            certificados = QTextEdit()
+            certificados.setReadOnly(True)
+            certificados.setPlainText("\n".join(reporte.lineas_tls(d)))
+            tabs.addTab(certificados, "Certificados")
         caja.addWidget(tabs)
         if revision.inspeccion:
             revelar = QCheckBox("Mostrar rutas y parámetros privados en pantalla")
@@ -807,6 +939,7 @@ def abrir():
     app.setWindowIcon(QIcon(str(ICONO)))
     app.setStyle("Fusion")
     app.setFont(QFont("Inter" if "Inter" in QFontDatabase.families() else "Segoe UI", 10))
+    activar_catalogo(catalogo.leer()[0])
     ventana = Ventana()
     ventana.show()
     app.exec()

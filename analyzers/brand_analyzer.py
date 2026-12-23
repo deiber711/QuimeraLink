@@ -98,10 +98,24 @@ def _nombre(texto: str) -> _Nombre:
     return _Nombre(texto, esqueleto_visual(texto), normalizar_visual(texto))
 
 
+_catalogo_escritorio = None
+
+
+def activar_catalogo(datos):
+    global _catalogo_escritorio
+    _catalogo_escritorio = _preparar(datos)
+    _catalogo.cache_clear()
+
+
 @cache
 def _catalogo():
+    if _catalogo_escritorio:
+        return _catalogo_escritorio
     with (DATOS / "marcas.json").open(encoding="utf-8") as archivo:
-        datos = json.load(archivo)
+        return _preparar(json.load(archivo))
+
+
+def _preparar(datos):
     marcas = tuple(
         _Marca(ficha["nombre"], ficha["categoria"],
                tuple(_nombre(alias) for alias in ficha.get("distintivos", ())),
@@ -645,3 +659,10 @@ def lineas_catalogo(coincidencias: tuple[CoincidenciaMarca, ...]):
         "infraestructura": "Plataforma de acceso compartida (organización cliente sin verificar)",
     }
     return tuple(f"{etiquetas[c.tipo]} · {c.nombre}" for c in coincidencias)
+
+
+def marcas_mencionadas(texto):
+    """Alias distintivos completos del mensaje, excluyendo los nombres ambiguos."""
+    nombres = _nombres_en_texto(texto[:50000])
+    marcas, _ = _catalogo()
+    return [m.nombre for m in marcas if any(a.texto in nombres for a in m.distintivos)][:12]

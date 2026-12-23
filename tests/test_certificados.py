@@ -139,7 +139,9 @@ def test_captura_conserva_certificado_por_salto_y_dictamen_original(tmp_path, mo
     assert all(p.certificado_tls is None for p in original.inspeccion.pasos)
     captura_caso = captura.capturar_caso(caso, tmp_path / "lista.sqlite3", CORTE)
     assert original.informe["fecha"] == CORTE.isoformat(timespec="seconds")
-    assert captura_caso["dictamen_original"] == original.informe
+    con_tls = captura_caso["dictamen_original"].copy()
+    assert len(con_tls.pop("certificados")) == 2
+    assert con_tls == original.informe
     assert recalcular([caso], [captura_caso], CORTE)[0]["decisiones"]["C"]["puntos"] == original.informe["puntos"]
     pasos = captura_caso["comprobaciones"]["inspeccion"]["pasos"]
     assert [p["certificado_tls"]["estado"] for p in pasos] == ["observado", "observado", "no_aplicable"]

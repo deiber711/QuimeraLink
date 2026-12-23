@@ -86,6 +86,31 @@ def mapa(d, enlace):
     return vista
 
 
+def referencia(d):
+    r = d["referencia_historica"]
+    rango = f"{r['minimo']}–{r['maximo']}" if r["minimo"] != r["maximo"] else str(r['minimo'])
+    return (f"{r['muestra']} · En el grupo de {rango} puntos, {r['phishing']} de {r['casos']} "
+            "direcciones de ajuste estaban etiquetadas como phishing. La selección histórica de casos "
+            "no permite estimar la probabilidad de fraude de este enlace.")
+
+
+def lineas_tls(d):
+    lineas = []
+    for cert in d.get("certificados", []):
+        lineas.append(f"{cert['host']} · {cert['estado']}")
+        for clave, titulo in (("emisor", "Emisor"), ("protocolo", "Protocolo"), ("desde", "Válido desde"),
+                              ("hasta", "Válido hasta"), ("observado", "Observado"), ("sha256", "SHA-256")):
+            if cert.get(clave):
+                lineas.append(f"{titulo} · {cert[clave]}")
+        if ct := cert.get("historial_ct"):
+            fecha = ct.get("primera_aparicion_observada")
+            lineas.append(f"Primera aparición observada en crt.sh · {fecha}" if fecha else
+                          "Historial CT sin confirmar · " + ct.get("motivo", "sin información"))
+        lineas.append("")
+    lineas.append("La validación TLS protege la conexión. La identidad de la marca se comprueba por separado.")
+    return lineas
+
+
 def pdf(d, version):
     def bloque(titulo, textos):
         return "<h3>" + titulo + "</h3>" + "".join("<p>" + escape(t) + "</p>" for t in textos)
@@ -99,7 +124,13 @@ def pdf(d, version):
                          "Identidad · " + (d["marca_oficial"] or "Sin confirmar"), d["recomendacion"]])
     contenido += bloque("Evidencias", ([f"+{r['puntos']} · {r['motivo']}" for r in d["reglas"]] +
                                          d["observaciones"]) or ["Sin indicadores detectados."])
+    if d.get("umbral_marca_local"):
+        contenido += "<p>En Local, los indicios de marca activan una alerta desde 35 puntos.</p>"
+    if d.get("referencia_historica"):
+        contenido += bloque("Referencia histórica de URL y marca", [referencia(d)])
     contenido += bloque("Recorrido", recorrido(d))
+    if d.get("certificados"):
+        contenido += bloque("Certificados TLS", lineas_tls(d))
     contenido += bloque("Reputación", [f"{e['host']} · {e['fuente']} · {e['estado']}" +
                          (" · sin vigencia" if not e["vigente"] and e["estado"] != "no_aplicable" else "")
                          for e in d["reputacion"]])

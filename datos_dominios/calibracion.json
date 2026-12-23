@@ -1,0 +1,29 @@
+{
+  "muestra": "PhiUSIIL · UCI 967",
+  "ajuste": 16977,
+  "prueba": 7029,
+  "bloques": [
+    [
+      0,
+      0,
+      6992,
+      16555
+    ],
+    [
+      3,
+      35,
+      412,
+      420
+    ],
+    [
+      40,
+      40,
+      2,
+      2
+    ]
+  ],
+  "brier_constante": 0.24297138763707138,
+  "brier_isotonico": 0.23597719291284566,
+  "version_reglas": 16,
+  "soporte_minimo": 100
+}

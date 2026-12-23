@@ -26,11 +26,31 @@ def main() -> int:
     parser.add_argument("--inspeccionar", action="store_true", help="Examinar el HTML y los formularios tras cargar JavaScript")
     parser.add_argument("--dns-rdap", action="store_true", help="Consultar el host en Google Public DNS y el dominio en su registro RDAP")
     parser.add_argument("--actualizar-reputacion", action="store_true", help="Descargar las listas de reputación sin analizar un enlace")
+    grupo = parser.add_mutually_exclusive_group()
+    grupo.add_argument("--archivo", help="Analizar localmente un QR, correo EML o lote TXT, CSV o JSON")
+    grupo.add_argument("--mensaje", help="Analizar un mensaje localmente")
+    parser.add_argument("--listas-extra", action="store_true", help="Incluir Phishing.Database y PhishDestroy en lotes o actualizaciones")
     args = parser.parse_args()
+    from analyzers.reputation import FUENTES, OPCIONALES
+    extras = OPCIONALES if args.listas_extra else ()
+    if args.archivo is not None or args.mensaje is not None:
+        if any((args.url, args.salida, args.inspeccionar, args.captura, args.full, args.dns_rdap, args.actualizar_reputacion)):
+            parser.error("La revisión de mensajes y archivos se ejecuta solo en modo local.")
+        from motor.entradas import Entrada, cargar, revisar
+        try:
+            entrada = cargar(args.archivo) if args.archivo is not None else Entrada(texto=args.mensaje)
+            resumen, _ = revisar(entrada, extras=extras)
+        except (ValueError, OSError, RecursionError) as exc:
+            print(f"No se pudo analizar la entrada ({type(exc).__name__}).", file=sys.stderr)
+            return 1
+        print(json.dumps(resumen, ensure_ascii=True, indent=2))
+        return 0
+    if extras and not args.actualizar_reputacion:
+        parser.error("--listas-extra requiere --archivo, --mensaje o --actualizar-reputacion")
     if args.actualizar_reputacion:
         if args.url or args.salida or args.inspeccionar or args.captura or args.full or args.dns_rdap or args.json:
             parser.error("--actualizar-reputacion se usa sin URL ni opciones web")
-        actualizaciones = actualizar_listas()
+        actualizaciones = actualizar_listas(FUENTES + extras) if extras else actualizar_listas()
         print("\n".join(lineas_actualizacion(actualizaciones)))
         return int(any(r.error for r in actualizaciones))
     if not args.url:
@@ -48,10 +68,13 @@ def main() -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    inspeccion = inspeccionar(args.url, javascript=True, seguir_meta=True) if args.inspeccionar else None
+    inspeccion = inspeccionar(args.url, javascript=True, seguir_meta=True, capturar_tls=True) if args.inspeccionar else None
     if inspeccion and args.dns_rdap:
         resultado = replace(resultado, dns_rdap=analizar_dns_rdap(destino_final(inspeccion) or args.url))
     informe = generar_informe(resultado, inspeccion)
+    if inspeccion:
+        from motor.revision import certificados
+        informe["certificados"] = certificados(inspeccion)
     if args.json:
         print(json.dumps(informe, ensure_ascii=True, indent=2))
     else:
@@ -97,3 +120,6 @@ def _imprimir(resultado, inspeccion, informe):
     print(informe["recomendacion"])
     if inspeccion:
         print("\n" + describir(inspeccion, urls_completas=True))
+        if informe.get("certificados"):
+            from interfaz.reporte import lineas_tls
+            print("\n".join(lineas_tls(informe)))

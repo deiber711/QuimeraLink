@@ -2,9 +2,11 @@
 
 [Volver al README](../README.md)
 
-## Escritorio v1.9
+## Escritorio v2.0
 
-En el primer inicio se elige Local. La aplicación recuerda el modo y las preferencias mediante QSettings. No descarga listas al iniciar. La revisión de escritorio añade `modo` y `fecha` (UTC) al JSON. El motor mantiene las reglas v15.
+Consulta [la guía de mensajes, QR, lotes, fuentes y calibración](version-2.md).
+
+En el primer inicio se elige Local. La aplicación recuerda el modo y las preferencias mediante QSettings. No descarga listas al iniciar. La revisión de escritorio añade `modo` y `fecha` (UTC) al JSON. El motor mantiene las reglas v16.
 
 - `analizar_completo(enlace, modo="Local")` compara la dirección, las marcas y las copias locales sin resolver nombres, actualizar fuentes ni visitar el destino. Tanto `inspeccion` como `dns_rdap` quedan en `None`.
 - `modo="Estándar"` sigue el recorrido y examina el HTML sin ejecutar JavaScript. `modo="Profundo"` conserva el comportamiento anterior de la API y es el único modo de escritorio que permite la captura opcional.
@@ -18,7 +20,7 @@ La inspección muestra los orígenes y estados HTTP del recorrido, el origen fin
 
 La revisión completa del escritorio y `--inspeccionar` comparan el HTML recibido con el documento principal renderizado si encuentran scripts o manejadores de eventos. Chromium recibe la misma respuesta HTML, la URL final y la política CSP del sitio. Usa un contexto temporal y peticiones GET sin cookies para scripts, estilos y datos del mismo origen (XHR o Fetch). Los scripts y estilos pueden provenir de otros orígenes públicos. La inspección permite hasta 24 recursos de 2 MiB, con tres descargas simultáneas. Bloquea el envío de formularios, navegaciones posteriores, descargas de archivos y WebSockets.
 
-El navegador espera hasta siete segundos por la carga y observa 1,5 segundos más antes de tomar la muestra. La comparación incluye los campos, las etiquetas sensibles y los destinos declarados. Cuenta formularios repetidos y presenta juntos los nuevos o modificados. Las reglas se aplican a cada muestra y cada regla aporta puntos una sola vez. Los cambios transitorios entre muestras, los pasos que exigen interacción, los marcos y los árboles de sombra quedan fuera de esta observación. Un renderizado incompleto conserva la evidencia estática y su limitación aparece en el informe.
+El navegador espera hasta siete segundos por la carga y observa 1,5 segundos más antes de tomar la muestra. La comparación incluye los campos, las etiquetas sensibles y los destinos declarados. Cuenta formularios repetidos y presenta juntos los nuevos o modificados. Las reglas se aplican a cada muestra y cada regla aporta puntos una sola vez. Los cambios transitorios entre muestras, los pasos que exigen interacción, los marcos y los árboles de sombra cerrados quedan fuera de esta observación. Un renderizado incompleto conserva la evidencia estática y su limitación aparece en el informe.
 
 Para identificar campos sensibles, el inspector lee el tipo de control, las indicaciones de autocompletado, los nombres y las etiquetas. Reconoce, entre otros, números de tarjeta, códigos de seguridad e identificadores de cuenta bancaria. Comprueba el origen declarado por el formulario y las alternativas de sus botones, incluidos los controles asociados mediante `form`. Los formularios y destinos creados por JavaScript quedan fuera del análisis estático.
 
@@ -131,7 +133,7 @@ Las tablas de `datos_dominios` corresponden a la revisión del 20 de noviembre d
 
 ## Consola
 
-La consola y la función `motor.informe.generar_informe(resultado, inspeccion=None)` ofrecen el dictamen de las reglas v15. Para obtener el resumen en JSON, ejecuta `python main.py https://example.com --json`. Se puede combinar con `--dns-rdap` o `--inspeccionar`. El campo `html` describe el HTML inicial de la última página inspeccionada. Los controles sensibles sin propietario se agrupan por documento con destino desconocido y se identifican en `html.controles_independientes`. Los grupos renderizados incluyen el indicador `independiente`. Cada regla suma una sola vez y las credenciales requieren evidencia de marca en la misma página. El campo opcional `paginas_intermedias` resume las páginas anteriores por salto. El campo `javascript` indica el estado de la observación, el total de formularios renderizados y los campos sensibles y orígenes de envío de los formularios nuevos o modificados. Un total nulo indica que no se obtuvo una muestra renderizada. El JSON conserva los motivos, las fuentes y sus fechas, el alcance solicitado y las limitaciones.
+La consola y la función `motor.informe.generar_informe(resultado, inspeccion=None)` ofrecen el dictamen de las reglas v16. Para obtener el resumen en JSON, ejecuta `python main.py https://example.com --json`. Se puede combinar con `--dns-rdap` o `--inspeccionar`. El campo `html` describe el HTML inicial de la última página inspeccionada. Los controles sensibles sin propietario se agrupan por documento con destino desconocido y se identifican en `html.controles_independientes`. Los grupos renderizados incluyen el indicador `independiente`. Cada regla suma una sola vez y las credenciales requieren evidencia de marca en la misma página. El campo opcional `paginas_intermedias` resume las páginas anteriores por salto. El campo `javascript` indica el estado de la observación, el total de formularios renderizados y los campos sensibles y orígenes de envío de los formularios nuevos o modificados. Un total nulo indica que no se obtuvo una muestra renderizada. El JSON conserva los motivos, las fuentes y sus fechas, el alcance solicitado y las limitaciones.
 
 En un enlace acortado, `acortador.dominio_alcanzado` muestra el host cuando la inspección llega a una respuesta HTTP exitosa fuera del acortador, sin otra redirección anunciada. Si el destino sigue sin confirmar, el valor es nulo. El informe conserva las alertas de los destinos anunciados durante el recorrido.
 
@@ -145,7 +147,7 @@ Desde la versión 5, un parecido ortográfico aislado conserva el aviso de marca
 
 [Revisión de falsos positivos del 29 de noviembre de 2026](revision-falsos-positivos.md)
 
-Desde 40 puntos el nivel es **Sospechosa** y desde 70 es **Alto riesgo**. Por debajo de 40, un indicio o una observación técnica merece **Precaución**. El campo `marca_oficial` identifica la marca si la página está disponible, la dirección inicial coincide con una referencia oficial y las redirecciones están documentadas. La identidad se muestra por separado. Sin indicios, el nivel es **Inconcluso** con limitaciones o **Sin indicadores detectados** con cobertura completa. Las fuentes `no_aplicable` quedan fuera de las comprobaciones pendientes. CERT Polska excluye IP literales y PhishTank excluye URL con credenciales. La cobertura se refiere a las comprobaciones solicitadas. Una lista aplicable ausente o vencida mantiene la cobertura parcial incluso si otra fuente activa la alerta. Los pesos son provisionales y requieren evaluación con enlaces etiquetados antes de interpretar el rendimiento del detector.
+Desde 40 puntos el nivel es **Sospechosa** y desde 70 es **Alto riesgo**. En Local, los indicios de marca activan **Sospechosa** desde 35 puntos. El resto de las señales por debajo de 40 dan **Precaución**. El campo `marca_oficial` identifica la marca si la página está disponible, la dirección inicial coincide con una referencia oficial y las redirecciones están documentadas. La identidad se muestra por separado. Sin indicios, el nivel es **Inconcluso** con limitaciones o **Sin indicadores detectados** con cobertura completa. Las fuentes `no_aplicable` quedan fuera de las comprobaciones pendientes. CERT Polska excluye IP literales y PhishTank excluye URL con credenciales. La cobertura se refiere a las comprobaciones solicitadas. Una lista aplicable ausente o vencida mantiene la cobertura parcial incluso si otra fuente activa la alerta. Los pesos son provisionales y requieren evaluación con enlaces etiquetados antes de interpretar el rendimiento del detector.
 
 ```powershell
 python main.py --actualizar-reputacion

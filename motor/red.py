@@ -88,7 +88,7 @@ def _interrumpir(canal):
 
 @contextmanager
 def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, al_conectar=None,
-                      al_validar_tls=None):
+                      al_validar_tls=None, agente=None):
     comprobar()
     partes = urlsplit(url)
     puerto = partes.port or (443 if partes.scheme == 'https' else 80)
@@ -113,7 +113,10 @@ def solicitar_publico(url, tls, limite, *, aceptar, resolver=resolver_publico, a
             alarma.start()
             try:
                 ruta = urlunsplit(('', '', partes.path or '/', partes.query, ''))
-                conexion.request('GET', ruta, headers={'Accept': aceptar})
+                cabeceras = {'Accept': aceptar}
+                if agente:
+                    cabeceras['User-Agent'] = agente
+                conexion.request('GET', ruta, headers=cabeceras)
                 with closing(conexion.getresponse()) as respuesta:
                     yield respuesta
             finally:

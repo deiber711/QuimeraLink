@@ -248,7 +248,8 @@ def test_indicio_lexico_independiente_de_reputacion_registro_y_html(url, marca, 
     assert fragmento in resultado.analisis_marca.explicacion
     informe = generar_informe(resultado)
     assert [regla["id"] for regla in informe["reglas"]] == ["marca"]
-    assert (informe["nivel"], informe["puntos"]) == ("Precaución", 35)
+    assert (informe["nivel"], informe["puntos"]) == ("Sospechosa", 35)
+    assert informe["umbral_marca_local"] == 35
 
 
 def test_texto_libre_en_alojamientos_con_los_alias_del_catalogo():

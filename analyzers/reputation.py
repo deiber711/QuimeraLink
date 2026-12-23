@@ -24,13 +24,16 @@ from motor.dominios import normalizar_dominio
 @dataclass(frozen=True)
 class Fuente:
     nombre: str
-    regla: Literal["url_exacta", "dominio_y_subdominios"]
+    regla: Literal["url_exacta", "dominio_y_subdominios", "host_exacto"]
     descarga: str
 
 
 PHISHTANK = Fuente("PhishTank", "url_exacta", "https://data.phishtank.com/data/online-valid.csv")
 CERT_POLSKA = Fuente("CERT Polska", "dominio_y_subdominios", "https://hole.cert.pl/domains/v2/domains.txt")
 FUENTES = (PHISHTANK, CERT_POLSKA)
+PHISHING_DB = Fuente("Phishing.Database", "host_exacto", "https://phish.co.za/latest/phishing-domains-ACTIVE.txt")
+DESTROYLIST = Fuente("PhishDestroy", "host_exacto", "https://raw.githubusercontent.com/phishdestroy/destroylist/main/rootlist/formats/primary_active/hosts.txt")
+OPCIONALES = (PHISHING_DB, DESTROYLIST)
 VIGENCIA = timedelta(hours=24)
 MAX_DESCARGA = 32 * 1024 * 1024
 
@@ -81,6 +84,8 @@ def _candidatos(url, fuente):
         return (_huella(url.clave_reputacion),) if url.clave_reputacion else ()
     if url.es_ip_literal:
         return ()
+    if fuente.regla == "host_exacto":
+        return (url.dominio,)
     etiquetas = url.dominio.split(".")
     # Una entrada de la plataforma o del sufijo público no identifica a sus inquilinos.
     registrable = url.dominio_registrable or url.dominio
@@ -137,7 +142,7 @@ def _sin_lista(fuente, ahora):
     return EvidenciaReputacion(fuente, "desconocido", ahora, explicacion="No hay copia local. Actualiza las listas.")
 
 
-def estado_listas():
+def estado_listas(fuentes=FUENTES):
     """Devuelve por fuente su vigencia y la fecha de la última descarga local."""
     ruta = _base_local()
     filas = {}
@@ -149,7 +154,7 @@ def estado_listas():
         except sqlite3.Error:
             pass
     estados = {}
-    for fuente in FUENTES:
+    for fuente in fuentes:
         try:
             fecha, descarga = filas[fuente.nombre]
             vigente = timedelta(0) <= _ahora() - _fecha_iso(fecha) <= VIGENCIA
@@ -161,19 +166,19 @@ def estado_listas():
     return estados
 
 
-def analizar_reputacion(url: ResultadoURL | str) -> ResultadoReputacion:
-    return consultar_copia(url, _base_local(), _ahora())
+def analizar_reputacion(url: ResultadoURL | str, *, fuentes=FUENTES) -> ResultadoReputacion:
+    return consultar_copia(url, _base_local(), _ahora(), fuentes=fuentes)
 
 
-def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, congelada=False) -> ResultadoReputacion:
+def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, congelada=False, fuentes=FUENTES) -> ResultadoReputacion:
     if isinstance(url, str):
         url = analizar_url(url)
-    aplicables = fuentes_aplicables(url)
+    aplicables = tuple(f for f in fuentes if _candidatos(url, f))
 
     def sin_acceso(error):
         return ResultadoReputacion(tuple(
             error(f, ahora) if f in aplicables else _no_aplicable(f, ahora)
-            for f in FUENTES
+            for f in fuentes
         ))
 
     try:
@@ -187,7 +192,7 @@ def consultar_copia(url: ResultadoURL | str, ruta: Path, ahora: datetime, *, con
         with closing(sqlite3.connect(ruta.resolve().as_uri() + modo, uri=True, timeout=0.2)) as conexion:
             conexion.execute("BEGIN")  # Ambas fuentes se leen de la misma instantánea.
             evidencias = []
-            for fuente in FUENTES:
+            for fuente in fuentes:
                 try:
                     evidencias.append(_consultar(conexion, url, fuente, ahora, congelada=congelada))
                 except (sqlite3.Error, ValueError, TypeError):
@@ -258,6 +263,31 @@ def _descargar(fuente):
 
 
 def _indicadores(fuente, texto):
+    if fuente in OPCIONALES:
+        errores = validos = 0
+        for numero, linea in enumerate(StringIO(texto)):
+            if numero % 1024 == 0:
+                comprobar()
+            linea = linea.strip()
+            if not linea or linea.startswith(("#", "!")):
+                continue
+            if fuente == DESTROYLIST:
+                partes = linea.split()
+                if len(partes) != 2 or partes[0] != "0.0.0.0":
+                    raise ValueError("Formato hosts incorrecto.")
+                linea = partes[1]
+            try:
+                host, _ = normalizar_dominio(linea)
+                if "." not in host or host.rsplit(".", 1)[-1].isdigit():
+                    raise ValueError
+            except (ValueError, UnicodeError):
+                errores += 1
+                continue
+            validos += 1
+            yield host, None
+        if errores > validos // 20:
+            raise ValueError("Demasiados registros inválidos.")
+        return
     if fuente == CERT_POLSKA:
         for linea in StringIO(texto):
             if not linea.strip():
@@ -324,7 +354,10 @@ def actualizar_listas(fuentes=FUENTES) -> tuple[Actualizacion, ...]:
     for fuente in fuentes:
         try:
             comprobar()
-            cantidad = _guardar(fuente, *_descargar(fuente))
+            datos = _descargar(fuente)
+            if fuente in OPCIONALES and datos[0].count("\n") < 1000:
+                raise ValueError("La copia parece incompleta.")
+            cantidad = _guardar(fuente, *datos)
         except HTTPError as exc:
             codigo = exc.code
             exc.close()

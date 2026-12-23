@@ -18,6 +18,45 @@ ESPERA_SEGUNDOS = 1.5
 PLAZO_SEGUNDOS = 16
 RESTRICCIONES = ("sandbox allow-scripts allow-same-origin; frame-src 'none'; "
                  "form-action 'none'; object-src 'none'; worker-src 'none'")
+# Cada raíz conserva su propio espacio de identificadores de formulario y etiquetas.
+MUESTRA_DOM = r"""(() => {
+  // Resuelve etiquetas accesibles en una copia para no modificar el documento observado.
+  function leer(raiz) {
+    const selector = '[aria-labelledby]';
+    const elementos = raiz.querySelectorAll(selector);
+    if (!elementos.length) return raiz === document ? raiz.documentElement.outerHTML : raiz.innerHTML;
+    const inerte = document.implementation.createHTMLDocument("");
+    const copia = inerte.createElement("div");
+    for (const nodo of (raiz === document ? [raiz.documentElement] : raiz.childNodes))
+      copia.appendChild(inerte.importNode(nodo, true));
+    const destinos = copia.querySelectorAll(selector);
+    for (let i = 0; i < Math.min(elementos.length, 256); i++) {
+      const ids = elementos[i].getAttribute('aria-labelledby').split(/\s+/).slice(0, 4);
+      const texto = ids.map(id => (raiz.getElementById(id)?.textContent || "").slice(0, 128)).join(" ");
+      if (texto.trim() && destinos[i]) destinos[i].setAttribute("aria-label", texto);
+    }
+    return copia.innerHTML;
+  }
+  const principal = leer(document);
+  const raices = [document], componentes = [];
+  let total = principal.length, nodos = 0;
+  for (const raiz of raices) {
+    const recorrido = document.createTreeWalker(raiz, NodeFilter.SHOW_ELEMENT);
+    let nodo;
+    while ((nodo = recorrido.nextNode())) {
+      if (++nodos > 50000) return null;
+      const sombra = nodo.shadowRoot;
+      if (!sombra) continue;
+      const html = leer(sombra);
+      total += html.length;
+      if (total > MAXIMO || componentes.length >= 64) return null;
+      componentes.push(html);
+      raices.push(sombra);
+    }
+  }
+  return total <= MAXIMO ? [location.href, principal, componentes] : null;
+})()""".replace("MAXIMO", str(MAX_BYTES))
+
 PARCIAL = "Algunos scripts, recursos o solicitudes de la página quedaron bloqueados o incompletos."
 
 
@@ -87,12 +126,11 @@ async def _observar(p, url, cuerpo, cabeceras, al_conectar, espera):
         mundo = await sesion.send("Page.createIsolatedWorld", {"frameId": marco["id"], "worldName": "inspeccion"})
         muestra = await sesion.send("Runtime.evaluate", {
             "contextId": mundo["executionContextId"], "returnByValue": True,
-            "expression": f"(() => {{ const html = document.documentElement.outerHTML; "
-                          f"return html.length <= {MAX_BYTES} ? [location.href, html] : null; }})()"})
+            "expression": MUESTRA_DOM})
         valor = muestra["result"].get("value")
-        if not valor or len(valor[1].encode("utf-8")) > MAX_BYTES:
+        if not valor or sum(len(t.encode("utf-8")) for t in [valor[1], *valor[2]]) > MAX_BYTES:
             return None, None, "El documento renderizado excedió el límite o quedó inaccesible."
-        return valor[1], valor[0], " ".join(sorted(parciales)) or None
+        return (valor[1], valor[2]) if valor[2] else valor[1], valor[0], " ".join(sorted(parciales)) or None
 
 
 def renderizar(url, cuerpo, cabeceras, al_conectar, *, espera=ESPERA_SEGUNDOS):
